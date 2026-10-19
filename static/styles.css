@@ -1,0 +1,47 @@
+:root {
+  --bg: #0f1419;
+  --panel: #1a2029;
+  --fg: #e6e6e6;
+  --muted: #8a94a0;
+  --ok: #3fb950;
+  --err: #f85149;
+  --border: #2a313c;
+  --accent: #58a6ff;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  font-family: "Segoe UI", system-ui, sans-serif;
+  background: var(--bg);
+  color: var(--fg);
+  line-height: 1.5;
+}
+
+header, main, footer { max-width: 960px; margin: 0 auto; padding: 1rem; }
+
+h1 { margin: 0 0 .25rem; font-size: 1.5rem; }
+h2 { font-size: 1.15rem; border-bottom: 1px solid var(--border); padding-bottom: .35rem; }
+h3 { margin: 1rem 0 .4rem; color: var(--accent); font-size: 1rem; }
+
+.muted { color: var(--muted); font-weight: normal; font-size: .85rem; }
+
+.status { font-size: .9rem; color: var(--muted); }
+.status.ok { color: var(--ok); }
+.status.err { color: var(--err); }
+
+.ssid-group {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: .75rem 1rem;
+  margin-bottom: 1rem;
+}
+
+table { width: 100%; border-collapse: collapse; font-size: .85rem; }
+th, td { text-align: left; padding: .35rem .5rem; border-bottom: 1px solid var(--border); }
+th { color: var(--muted); font-weight: 600; }
+td { font-family: "Cascadia Code", "Consolas", monospace; }
+
+footer { color: var(--muted); }

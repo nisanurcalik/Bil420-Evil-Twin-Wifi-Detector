@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Evil Twin Detector</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <header>
+    <h1>Evil Twin Detector</h1>
+    <p class="status" id="status">Bağlanıyor…</p>
+  </header>
+
+  <main>
+    <section>
+      <h2>Aktif Ağlar <span class="muted" id="scan-info"></span></h2>
+      <div id="networks" class="networks">Yükleniyor…</div>
+    </section>
+  </main>
+
+  <footer>
+    <p class="muted">BİL 420/520 dönem projesi — savunma amaçlı, pasif tespit. Faz 1 iskeleti.</p>
+  </footer>
+
+  <!-- CSP: inline script yasak; mantık app.js'te (README §5.3) -->
+  <script src="/static/app.js"></script>
+</body>
+</html>

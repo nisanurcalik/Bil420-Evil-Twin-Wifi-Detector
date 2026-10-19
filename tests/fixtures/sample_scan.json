@@ -1,0 +1,96 @@
+{
+  "rounds": [
+    [
+      {
+        "ssid": "CAMPUS-WIFI",
+        "bssid": "a4:3e:51:11:22:33",
+        "rssi": -48,
+        "channel": 36,
+        "band": "5",
+        "security_type": "WPA2-Enterprise",
+        "cipher": "CCMP",
+        "pmf": "capable",
+        "is_laa": false
+      },
+      {
+        "ssid": "CAMPUS-WIFI",
+        "bssid": "a4:3e:51:11:22:44",
+        "rssi": -61,
+        "channel": 6,
+        "band": "2.4",
+        "security_type": "WPA2-Enterprise",
+        "cipher": "CCMP",
+        "pmf": "capable",
+        "is_laa": false
+      },
+      {
+        "ssid": "eduroam",
+        "bssid": "a4:3e:51:11:22:34",
+        "rssi": -55,
+        "channel": 44,
+        "band": "5",
+        "security_type": "WPA2-Enterprise",
+        "cipher": "CCMP",
+        "pmf": "required",
+        "is_laa": false
+      },
+      {
+        "ssid": "Cafe-Free-WiFi",
+        "bssid": "dc:a6:32:aa:bb:cc",
+        "rssi": -70,
+        "channel": 1,
+        "band": "2.4",
+        "security_type": "OPEN",
+        "cipher": null,
+        "pmf": "none",
+        "is_laa": false
+      },
+      {
+        "ssid": "",
+        "bssid": "f0:9f:c2:de:ad:01",
+        "rssi": -74,
+        "channel": 11,
+        "band": "2.4",
+        "security_type": "WPA3-Personal",
+        "cipher": "GCMP",
+        "pmf": "required",
+        "is_laa": false
+      },
+      {
+        "ssid": "<img src=x onerror=alert(1)>",
+        "bssid": "02:11:22:33:44:55",
+        "rssi": -40,
+        "channel": 6,
+        "band": "2.4",
+        "security_type": "OPEN",
+        "cipher": null,
+        "pmf": "none",
+        "is_laa": true
+      }
+    ],
+    [
+      {
+        "ssid": "CAMPUS-WIFI",
+        "bssid": "a4:3e:51:11:22:33",
+        "rssi": -50,
+        "channel": 36,
+        "band": "5",
+        "security_type": "WPA2-Enterprise",
+        "cipher": "CCMP",
+        "pmf": "capable",
+        "is_laa": false
+      },
+      {
+        "ssid": "CAMPUS-WIFI",
+        "bssid": "02:aa:bb:cc:dd:ee",
+        "rssi": -38,
+        "channel": 6,
+        "band": "2.4",
+        "security_type": "OPEN",
+        "cipher": null,
+        "pmf": "none",
+        "is_laa": true
+      }
+    ]
+  ]
+}
