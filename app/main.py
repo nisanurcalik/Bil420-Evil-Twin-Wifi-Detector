@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import logging
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -20,10 +22,17 @@ from starlette.middleware.base import BaseHTTPMiddleware
 
 from app import __version__
 from app.api import alerts, auth, metrics, networks, survey, trials, trusted, ws
+from app.api.events import hub
+from app.auth.security import ALLOWED_ALG
 from app.config import get_settings
 from app.db import repository
 from app.db.schema import get_connection, init_db
+from app.detection.engine import DetectionEngine, EngineResult
 from app.scanner import build_scanner
+from app.scanner.base import ScanResult
+
+log = logging.getLogger("evil_twin")
+_DEFAULT_SECRETS = {"", "change-me-in-production"}
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 
@@ -37,28 +46,64 @@ scanner_state: dict = {
 }
 
 
+def _scan_once(scanner, engine: DetectionEngine, conn) -> tuple[int, ScanResult, EngineResult]:
+    """Bloklayan kısım (thread'de): tarama + DB yazma + detection."""
+    result = scanner.scan()
+    scan_id = repository.insert_scan(conn, result)
+    detection = engine.process(conn, result)
+    return scan_id, result, detection
+
+
+async def _publish(scan_id: int, result: ScanResult, detection: EngineResult) -> None:
+    """Tarama sonucunu WebSocket istemcilerine iter (README §5.2)."""
+    if result.error:
+        await hub.broadcast({"type": "scanner_error", "error": result.error,
+                             "at": result.completed_at.isoformat()})
+    await hub.broadcast({
+        "type": "scan_update",
+        "scan_id": scan_id,
+        "bss_count": result.bss_count,
+        "completed_at": result.completed_at.isoformat(),
+        "auto_learned": len(detection.auto_learned),
+        "pending": len(detection.pending),
+    })
+    for alert in detection.alerts:
+        await hub.broadcast({"type": "alert", "alert": alert.to_dict()}, user_id=alert.user_id)
+
+
 async def _scanner_loop(app: FastAPI) -> None:
-    """Her SCAN_INTERVAL_T saniyede bir tarama yapıp DB'ye yazar."""
+    """Her SCAN_INTERVAL_T saniyede bir tarama yapar, engine'e ve DB'ye işler."""
     settings = get_settings()
     scanner = build_scanner(settings)
+    engine = DetectionEngine(confirm_n=settings.confirm_n)
     scanner_state["backend"] = scanner.name
     conn = get_connection(settings.db_path)
+    last_purge = 0.0
     try:
         while True:
             try:
-                result = await asyncio.to_thread(scanner.scan)
-                repository.insert_scan(conn, result)
+                scan_id, result, detection = await asyncio.to_thread(
+                    _scan_once, scanner, engine, conn
+                )
                 scanner_state.update(
                     status="error" if result.error else "ok",
                     last_scan_at=datetime.now(timezone.utc).isoformat(),
                     last_bss_count=result.bss_count,
                     error=result.error,
                 )
+                await _publish(scan_id, result, detection)
+                if time.monotonic() - last_purge > 3600:
+                    last_purge = time.monotonic()
+                    await asyncio.to_thread(
+                        repository.purge_old_observations, conn,
+                        settings.observation_retention_h,
+                    )
             except NotImplementedError as exc:
-                # Örn. wlanapi backend henüz yok — döngüyü çökertme, durumu bildir.
                 scanner_state.update(status="error", error=str(exc))
             except Exception as exc:  # noqa: BLE001 — durumu raporla, döngü sürsün
                 scanner_state.update(status="error", error=repr(exc))
+                log.exception("scanner döngüsü hatası")
+                await hub.broadcast({"type": "scanner_error", "error": repr(exc)})
             await asyncio.sleep(settings.scan_interval_t)
     finally:
         conn.close()
@@ -69,6 +114,10 @@ async def _scanner_loop(app: FastAPI) -> None:
 @contextlib.asynccontextmanager
 async def lifespan(app: FastAPI):
     settings = get_settings()
+    if settings.jwt_alg != ALLOWED_ALG:
+        raise RuntimeError(f"JWT_ALG yalnızca {ALLOWED_ALG} olabilir")
+    if settings.jwt_secret in _DEFAULT_SECRETS or len(settings.jwt_secret) < 8:
+        log.warning("JWT_SECRET varsayılan/zayıf — .env'de güçlü bir değer verin")
     init_db(settings.db_path)
     task = asyncio.create_task(_scanner_loop(app))
     try:
@@ -111,8 +160,12 @@ app.include_router(ws.router)
 
 @app.get("/api/health")
 def health() -> dict:
-    """Scanner durumu ve location permission hatasını raporlar (README §5.2)."""
-    return {"version": __version__, "scanner": scanner_state}
+    """Scanner durumu ve location permission hatasını raporlar (README §5.2).
+
+    Kimlik doğrulama gerektirmez (dashboard login öncesi de durum gösterir);
+    tarama verisi içermez.
+    """
+    return {"version": __version__, "scanner": scanner_state, "ws_clients": hub.count}
 
 
 @app.get("/")

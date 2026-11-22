@@ -8,20 +8,77 @@
 </head>
 <body>
   <header>
-    <h1>Evil Twin Detector</h1>
+    <div class="header-row">
+      <h1>Evil Twin Detector</h1>
+      <div id="user-box" class="user-box" hidden>
+        <span id="user-name" class="muted"></span>
+        <button type="button" id="logout-btn" class="btn small">Çıkış</button>
+      </div>
+    </div>
     <p class="status" id="status">Bağlanıyor…</p>
+    <p class="status" id="live-status"></p>
   </header>
 
-  <main>
-    <section>
-      <h2>Aktif Ağlar <span class="muted" id="scan-info"></span></h2>
+  <!-- Giriş / kayıt -->
+  <main id="auth-view" hidden>
+    <section class="panel auth-panel">
+      <h2 id="auth-title">Giriş</h2>
+      <form id="auth-form" autocomplete="on">
+        <label>Kullanıcı adı
+          <input id="auth-username" name="username" required minlength="3" maxlength="32"
+                 autocomplete="username">
+        </label>
+        <label>Parola
+          <input id="auth-password" name="password" type="password" required maxlength="72"
+                 autocomplete="current-password">
+        </label>
+        <p id="auth-error" class="error" hidden></p>
+        <div class="row">
+          <button type="submit" class="btn primary" id="auth-submit">Giriş yap</button>
+          <button type="button" class="btn link" id="auth-toggle">Hesabın yok mu? Kayıt ol</button>
+        </div>
+      </form>
+    </section>
+  </main>
+
+  <!-- Dashboard -->
+  <main id="app-view" hidden>
+    <section class="panel">
+      <div class="section-head">
+        <h2>Alarmlar <span class="muted" id="alert-count"></span></h2>
+        <label class="muted toggle"><input type="checkbox" id="alert-history"> Geçmişi göster</label>
+      </div>
+      <div id="alerts"></div>
+    </section>
+
+    <section class="panel">
+      <h2>Güvenilen Ağlar</h2>
+      <div id="trusted"></div>
+    </section>
+
+    <section class="panel">
+      <div class="section-head">
+        <h2>Aktif Ağlar <span class="muted" id="scan-info"></span></h2>
+        <input id="net-filter" class="filter" type="search" placeholder="SSID filtrele…">
+      </div>
       <div id="networks" class="networks">Yükleniyor…</div>
     </section>
   </main>
 
   <footer>
-    <p class="muted">BİL 420/520 dönem projesi — savunma amaçlı, pasif tespit. Faz 1 iskeleti.</p>
+    <p class="muted">BİL 420/520 dönem projesi — savunma amaçlı, pasif tespit.</p>
   </footer>
+
+  <!-- Uygulama içi bildirimler ve onay penceresi -->
+  <div id="toasts" class="toasts" aria-live="polite"></div>
+  <dialog id="confirm-dialog" class="modal">
+    <h3 id="confirm-title"></h3>
+    <p id="confirm-message"></p>
+    <div class="row modal-actions">
+      <button type="button" class="btn" id="confirm-cancel">Vazgeç</button>
+      <button type="button" class="btn primary" id="confirm-ok">Tamam</button>
+    </div>
+  </dialog>
 
   <!-- CSP: inline script yasak; mantık app.js'te (README §5.3) -->
   <script src="/static/app.js"></script>

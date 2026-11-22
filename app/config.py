@@ -27,6 +27,10 @@ class Settings(BaseSettings):
     jwt_secret: str = "change-me-in-production"
     jwt_alg: str = "HS256"
     jwt_ttl_min: int = 30
+    allow_registration: bool = True
+
+    # Ham gözlem retention (survey session'ı olmayanlar) — README §4
+    observation_retention_h: int = 24
 
     # Storage
     db_path: str = "evil_twin.db"
