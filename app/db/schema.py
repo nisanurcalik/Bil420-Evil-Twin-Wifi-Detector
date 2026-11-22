@@ -23,6 +23,7 @@ CREATE TABLE IF NOT EXISTS trusted_networks (
     security_types  TEXT NOT NULL DEFAULT '[]',   -- JSON
     sibling_ssids   TEXT NOT NULL DEFAULT '[]',   -- JSON
     allow_laa       INTEGER NOT NULL DEFAULT 0,
+    bands           TEXT NOT NULL DEFAULT '[]',   -- JSON (bilgi amaçlı)
     created_at      TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
@@ -91,7 +92,22 @@ CREATE TABLE IF NOT EXISTS trial_events (
 CREATE INDEX IF NOT EXISTS idx_observations_scan ON observations(scan_id);
 CREATE INDEX IF NOT EXISTS idx_observations_session ON observations(survey_session);
 CREATE INDEX IF NOT EXISTS idx_alerts_status ON alerts(status);
+CREATE INDEX IF NOT EXISTS idx_alerts_net_bssid ON alerts(trusted_network_id, bssid);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_known_net_bssid ON known_bssids(trusted_network_id, bssid);
+CREATE INDEX IF NOT EXISTS idx_scans_completed ON scans(completed_at);
 """
+
+# Eski DB dosyalarına sonradan eklenen kolonlar: (tablo, kolon, tanım)
+_MIGRATIONS = [
+    ("trusted_networks", "bands", "TEXT NOT NULL DEFAULT '[]'"),
+]
+
+
+def _migrate(conn: sqlite3.Connection) -> None:
+    for table, column, ddl in _MIGRATIONS:
+        cols = {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
+        if column not in cols:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
 
 
 def get_connection(db_path: str) -> sqlite3.Connection:
@@ -106,7 +122,17 @@ def init_db(db_path: str) -> None:
     """Şemayı (yoksa) oluşturur."""
     conn = get_connection(db_path)
     try:
-        conn.executescript(SCHEMA)
-        conn.commit()
+        init_schema(conn)
     finally:
         conn.close()
+
+
+def init_schema(conn: sqlite3.Connection) -> None:
+    """Var olan bir bağlantı üzerinde şemayı kurar (testlerde :memory: için)."""
+    # Migration önce: eski tabloya kolon eklenmeden yeni index'ler kurulamayabilir.
+    tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    if "trusted_networks" in tables:
+        _migrate(conn)
+    conn.executescript(SCHEMA)
+    conn.commit()
+

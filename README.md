@@ -139,15 +139,17 @@ trial_events(id, scenario, event ENUM(start, hotspot_on, hotspot_off, end), at)
 - Şifre: **bcrypt** (cost ≥ 12); minimum uzunluk kontrolü
 - Login **rate limit**: IP + username başına örn. 5 deneme / 5 dk → `429`
 - **JWT**: kısa süreli (örn. 30 dk), `HS256`, secret env'den (`JWT_SECRET`), `exp`/`iat` doğrulanır; `alg` sabitlenir (`none` kabul edilmez)
-- WebSocket bağlantısında token doğrulanır (ilk mesaj veya query param)
+- WebSocket bağlantısında token doğrulanır: ilk mesaj `{"type":"auth","token":"<jwt>"}` (query param kullanılmaz — erişim loglarına sızmasın); 5 sn içinde gelmezse `1008` ile kapatılır
 
 ### 5.2 REST endpoint'leri
 ```
 GET    /api/networks              # SSID'ye göre gruplanmış aktif ağlar
-GET    /api/trusted               # trusted network listesi + profilleri
-POST   /api/trusted               # {ssid} → profil çıkar ve kaydet
+GET    /api/auth/me               # token sahibini döndürür
+GET    /api/trusted               # trusted network listesi + profilleri + known/pending BSSID'ler
+POST   /api/trusted               # {ssid} → son (hatasız) taramadan profil çıkar ve kaydet
 DELETE /api/trusted/{id}
-GET    /api/alerts?status=open
+DELETE /api/trusted/{id}/bssids/{bssid}  # bilinen BSSID'nin güvenini geri al (MEDIUM alarm açılır)
+GET    /api/alerts?status=open|acked|false_positive|all
 POST   /api/alerts/{id}/ack | /false-positive | /trust-bssid
 GET    /api/survey                # security type dağılımı (§6)
 POST   /api/survey/sessions       # survey session başlat/bitir

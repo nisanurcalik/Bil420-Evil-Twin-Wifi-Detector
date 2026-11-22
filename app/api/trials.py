@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 
-router = APIRouter(prefix="/api/trials", tags=["trials"])
+from app.auth import get_current_user
+
+router = APIRouter(prefix="/api/trials", tags=["trials"], dependencies=[Depends(get_current_user)])
 
 
 @router.post("/events")

@@ -1,4 +1,9 @@
-"""GET /api/networks — son taramadaki aktif ağlar, SSID'ye göre gruplu (README §5.2)."""
+"""GET /api/networks — aktif ağlar, SSID'ye göre gruplu (README §3.3, §5.2, §5.3).
+
+Son BSSID_EXPIRE saniyede görülen her BSSID'nin en güncel gözlemi döner.
+Kullanıcının trusted ağları için her BSSID'ye durum eklenir:
+known (initial/auto_learned/user_trusted) | pending | alert.
+"""
 
 from __future__ import annotations
 
@@ -7,20 +12,41 @@ import sqlite3
 from fastapi import APIRouter, Depends
 
 from app.api import get_db
+from app.auth import CurrentUser, get_current_user
+from app.config import get_settings
 from app.db import repository
 
 router = APIRouter(prefix="/api", tags=["networks"])
 
 
 @router.get("/networks")
-def list_networks(conn: sqlite3.Connection = Depends(get_db)) -> dict:
-    """En son taramanın gözlemlerini SSID gruplarına ayırıp döndürür."""
-    scan_id = repository.latest_scan_id(conn)
-    if scan_id is None:
-        return {"scan_id": None, "networks": []}
+def list_networks(
+    conn: sqlite3.Connection = Depends(get_db), user: CurrentUser = Depends(get_current_user)
+) -> dict:
+    trusted = {r["ssid"]: r for r in repository.list_trusted(conn, user.id)}
+    annotations: dict[str, dict[str, dict]] = {}
+    for ssid, row in trusted.items():
+        tid = row["id"]
+        ann: dict[str, dict] = {}
+        for k in repository.known_bssids(conn, tid):
+            ann[k["bssid"]] = {"state": "known", "source": k["source"]}
+        for p in repository.list_pending(conn, tid):
+            ann[p["bssid"]] = {"state": "pending", "consecutive_seen": p["consecutive_seen"]}
+        for a in repository.list_alerts(conn, user.id, None):
+            if a["trusted_network_id"] == tid and a["bssid"] not in ann:
+                ann[a["bssid"]] = {"state": "alert", "severity": a["severity"],
+                                   "alert_status": a["status"], "alert_id": a["id"]}
+        annotations[ssid] = ann
+
+    latest_ok = repository.latest_ok_scan_id(conn)
+    latest_at = None
+    if latest_ok is not None:
+        latest_at = conn.execute(
+            "SELECT completed_at FROM scans WHERE id = ?", (latest_ok,)
+        ).fetchone()["completed_at"]
 
     groups: dict[str, list[dict]] = {}
-    for row in repository.observations_for_scan(conn, scan_id):
+    for row in repository.recent_observations(conn, get_settings().bssid_expire):
         entry = {
             "bssid": row["bssid"],
             "rssi": row["rssi"],
@@ -30,10 +56,21 @@ def list_networks(conn: sqlite3.Connection = Depends(get_db)) -> dict:
             "cipher": row["cipher"],
             "pmf": row["pmf"],
             "is_laa": bool(row["is_laa"]),
+            "last_seen": row["last_seen"],
+            # Son taramada yok ama BSSID_EXPIRE penceresinde → "eski" (soluk gösterilir)
+            "stale": row["last_seen"] != latest_at,
         }
-        groups.setdefault(row["ssid"], []).append(entry)
+        ssid = row["ssid"] or ""
+        if ssid in annotations:
+            entry["status"] = annotations[ssid].get(row["bssid"], {"state": "new"})
+        groups.setdefault(ssid, []).append(entry)
 
     networks = [
-        {"ssid": ssid, "bssids": bssids} for ssid, bssids in sorted(groups.items())
+        {
+            "ssid": ssid,
+            "trusted_id": trusted[ssid]["id"] if ssid in trusted else None,
+            "bssids": bssids,
+        }
+        for ssid, bssids in sorted(groups.items())
     ]
-    return {"scan_id": scan_id, "networks": networks}
+    return {"scan_id": repository.latest_scan_id(conn), "networks": networks}
