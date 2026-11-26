@@ -21,8 +21,14 @@ def now_iso() -> str:
 # --------------------------------------------------------------------------- scans
 
 
-def insert_scan(conn: sqlite3.Connection, result: ScanResult) -> int:
-    """Bir ScanResult'ı `scans` + `observations` tablolarına yazar, scan_id döner."""
+def insert_scan(
+    conn: sqlite3.Connection, result: ScanResult, survey_session: str | None = None
+) -> int:
+    """Bir ScanResult'ı `scans` + `observations` tablolarına yazar, scan_id döner.
+
+    `survey_session` verilirse gözlemler o oturumla etiketlenir (README §6) ve
+    retention ile silinmez.
+    """
     cur = conn.execute(
         "INSERT INTO scans (requested_at, completed_at, backend, bss_count, error) "
         "VALUES (?, ?, ?, ?, ?)",
@@ -37,12 +43,12 @@ def insert_scan(conn: sqlite3.Connection, result: ScanResult) -> int:
     scan_id = int(cur.lastrowid)
     conn.executemany(
         "INSERT INTO observations "
-        "(scan_id, ssid, bssid, rssi, channel, band, security_type, cipher, pmf, is_laa) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "(scan_id, ssid, bssid, rssi, channel, band, security_type, cipher, pmf, is_laa, "
+        "survey_session) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         [
             (
                 scan_id, o.ssid, o.bssid, o.rssi, o.channel, o.band,
-                o.security_type, o.cipher, o.pmf, int(o.is_laa),
+                o.security_type, o.cipher, o.pmf, int(o.is_laa), survey_session,
             )
             for o in result.observations
         ],
@@ -130,6 +136,72 @@ def purge_old_observations(conn: sqlite3.Connection, retention_hours: int = 24) 
     )
     conn.commit()
     return cur.rowcount
+
+
+# --------------------------------------------------------------------------- survey
+
+
+def create_survey_session(conn: sqlite3.Connection, user_id: int, name: str) -> int:
+    cur = conn.execute(
+        "INSERT INTO survey_sessions (user_id, name, started_at) VALUES (?, ?, ?)",
+        (user_id, name, now_iso()),
+    )
+    conn.commit()
+    return int(cur.lastrowid)
+
+
+def active_survey_session(conn: sqlite3.Connection) -> sqlite3.Row | None:
+    """Aktif (bitmemiş) survey oturumu — tüm kullanıcılar için tek (tek adaptör)."""
+    return conn.execute(
+        "SELECT * FROM survey_sessions WHERE ended_at IS NULL ORDER BY id DESC LIMIT 1"
+    ).fetchone()
+
+
+def active_survey_tag(conn: sqlite3.Connection) -> str | None:
+    """Scanner döngüsü için: aktif oturum varsa gözlemlere yazılacak etiket."""
+    row = active_survey_session(conn)
+    return str(row["id"]) if row else None
+
+
+def get_survey_session(conn: sqlite3.Connection, session_id: int) -> sqlite3.Row | None:
+    return conn.execute("SELECT * FROM survey_sessions WHERE id = ?", (session_id,)).fetchone()
+
+
+def list_survey_sessions(conn: sqlite3.Connection, user_id: int) -> list[sqlite3.Row]:
+    """Kullanıcının oturumları, tarama ve unique BSSID sayılarıyla (en yeni önce)."""
+    return conn.execute(
+        """
+        SELECT ss.*,
+               (SELECT COUNT(DISTINCT o.scan_id) FROM observations o
+                 WHERE o.survey_session = CAST(ss.id AS TEXT)) AS scan_count,
+               (SELECT COUNT(DISTINCT o.bssid) FROM observations o
+                 WHERE o.survey_session = CAST(ss.id AS TEXT)) AS bssid_count
+        FROM survey_sessions ss WHERE ss.user_id = ? ORDER BY ss.id DESC
+        """,
+        (user_id,),
+    ).fetchall()
+
+
+def end_survey_session(conn: sqlite3.Connection, session_id: int) -> None:
+    conn.execute(
+        "UPDATE survey_sessions SET ended_at = ? WHERE id = ? AND ended_at IS NULL",
+        (now_iso(), session_id),
+    )
+    conn.commit()
+
+
+def delete_survey_session(conn: sqlite3.Connection, session_id: int) -> None:
+    """Oturumu siler; gözlemlerin etiketi kaldırılır (retention ile temizlenirler).
+
+    Gözlemler doğrudan silinmez: son taramalara ait olabilirler ve canlı ağ
+    listesi (BSSID_EXPIRE penceresi) onları kullanır.
+    """
+    conn.execute(
+        "UPDATE observations SET survey_session = NULL WHERE survey_session = ?",
+        (str(session_id),),
+    )
+    conn.execute("DELETE FROM survey_sessions WHERE id = ?", (session_id,))
+    conn.commit()
 
 
 # --------------------------------------------------------------------------- users
@@ -413,6 +485,67 @@ def reopen_alert(conn: sqlite3.Connection, alert_id: int, reason: str, ts: str) 
 def set_alert_status(conn: sqlite3.Connection, alert_id: int, status: str) -> None:
     conn.execute("UPDATE alerts SET status = ? WHERE id = ?", (status, alert_id))
     conn.commit()
+
+
+# --------------------------------------------------------------------------- ssid warnings
+
+WARNING_STATUSES = ("open", "dismissed")
+
+
+def get_warning_by_ssid(conn: sqlite3.Connection, ssid: str) -> sqlite3.Row | None:
+    return conn.execute("SELECT * FROM ssid_warnings WHERE ssid = ?", (ssid,)).fetchone()
+
+
+def get_warning(conn: sqlite3.Connection, warning_id: int) -> sqlite3.Row | None:
+    return conn.execute("SELECT * FROM ssid_warnings WHERE id = ?", (warning_id,)).fetchone()
+
+
+def insert_warning(
+    conn: sqlite3.Connection, ssid: str, reasons: list[str], details: dict,
+    first_seen_at: str, ts: str,
+) -> int:
+    cur = conn.execute(
+        "INSERT INTO ssid_warnings (ssid, reasons, details, first_seen_at, alerted_at, last_seen) "
+        "VALUES (?, ?, ?, ?, ?, ?)",
+        (ssid, json.dumps(reasons), json.dumps(details), first_seen_at, ts, ts),
+    )
+    return int(cur.lastrowid)
+
+
+def touch_warning(conn: sqlite3.Connection, warning_id: int, details: dict, ts: str) -> None:
+    """Dedup: mevcut uyarının son görülme ve BSSID dökümünü günceller."""
+    conn.execute(
+        "UPDATE ssid_warnings SET last_seen = ?, details = ? WHERE id = ?",
+        (ts, json.dumps(details), warning_id),
+    )
+
+
+def list_warnings(conn: sqlite3.Connection, status: str | None) -> list[sqlite3.Row]:
+    if status is None:
+        return conn.execute(
+            "SELECT * FROM ssid_warnings ORDER BY alerted_at DESC, id DESC").fetchall()
+    return conn.execute(
+        "SELECT * FROM ssid_warnings WHERE status = ? ORDER BY alerted_at DESC, id DESC",
+        (status,),
+    ).fetchall()
+
+
+def set_warning_status(conn: sqlite3.Connection, warning_id: int, status: str) -> None:
+    conn.execute("UPDATE ssid_warnings SET status = ? WHERE id = ?", (status, warning_id))
+    conn.commit()
+
+
+def warning_to_dict(row: sqlite3.Row) -> dict:
+    return {
+        "id": row["id"],
+        "ssid": row["ssid"],
+        "reasons": json.loads(row["reasons"]),
+        "details": json.loads(row["details"]),
+        "first_seen_at": row["first_seen_at"],
+        "alerted_at": row["alerted_at"],
+        "last_seen": row["last_seen"],
+        "status": row["status"],
+    }
 
 
 def alert_count_since(conn: sqlite3.Connection, user_id: int, since_iso: str) -> int:

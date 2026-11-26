@@ -49,6 +49,11 @@
         <label class="muted toggle"><input type="checkbox" id="alert-history"> Geçmişi göster</label>
       </div>
       <div id="alerts"></div>
+      <h3 class="subhead">Şüpheli ağlar <span class="muted" id="warning-count"></span></h3>
+      <p class="muted small">Güvenmediğin ağlar için profil gerektirmeyen uyarılar: aynı adın hem
+        şifreli hem şifresiz (ya da hem Enterprise hem Personal) yayınlanması, aynı BSSID'nin birden
+        fazla kanalda görülmesi.</p>
+      <div id="warnings"></div>
     </section>
 
     <section class="panel">
@@ -62,6 +67,47 @@
         <input id="net-filter" class="filter" type="search" placeholder="SSID filtrele…">
       </div>
       <div id="networks" class="networks">Yükleniyor…</div>
+    </section>
+
+    <section class="panel">
+      <div class="section-head">
+        <h2>Güvenlik Taraması (Survey)</h2>
+        <div class="row">
+          <select id="survey-select" aria-label="Survey kapsamı"></select>
+          <select id="survey-unit" aria-label="Sayım birimi">
+            <option value="bssid">BSSID bazında</option>
+            <option value="ssid">SSID bazında</option>
+          </select>
+          <button type="button" class="btn small" id="survey-csv">CSV indir</button>
+        </div>
+      </div>
+
+      <form id="survey-start-form" class="row survey-start">
+        <input id="survey-name" maxlength="64" required
+               placeholder="Konum adı (örn. Kütüphane giriş)" aria-label="Konum adı">
+        <button type="submit" class="btn primary small">Oturumu başlat</button>
+      </form>
+      <div id="survey-active" class="survey-active" hidden></div>
+
+      <div id="survey-summary" class="stat-row"></div>
+      <div class="survey-charts">
+        <div>
+          <h3 id="survey-sec-title">Güvenlik türü</h3>
+          <div id="survey-security" class="bars"></div>
+        </div>
+        <div>
+          <h3>Band <span class="muted">(BSSID)</span></h3>
+          <div id="survey-bands" class="bars"></div>
+          <h3>PMF <span class="muted">(BSSID)</span></h3>
+          <div id="survey-pmf" class="bars"></div>
+        </div>
+      </div>
+      <p class="muted small" id="survey-note"></p>
+
+      <details id="survey-sessions-box">
+        <summary id="survey-sessions-summary">Oturumlar</summary>
+        <div id="survey-sessions"></div>
+      </details>
     </section>
   </main>
 

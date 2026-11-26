@@ -165,3 +165,87 @@ def check_new_bssid(profile: TrustedProfile, bssid: str, security_type: str) -> 
         reasons.append("laa_bssid: locally administered BSSID, profilde LAA yok")
 
     return max_severity(severities), reasons
+
+
+def duplicate_bssid_reason(channels: set) -> str | None:
+    """Aynı BSSID aynı taramada birden fazla kanalda → kopyalanmış BSSID belirtisi.
+
+    Gerçek bir AP radyosu bir BSSID'yi tek kanalda yayınlar. (Sürücü aynı BSSID'yi
+    tek girdide birleştirirse bu kural tetiklenmez; asıl kanıt güvenlik türüdür.)
+    """
+    chans = sorted(c for c in channels if c is not None)
+    if len(chans) > 1:
+        return (f"duplicate_bssid: aynı BSSID aynı taramada {len(chans)} farklı kanalda "
+                f"({', '.join(map(str, chans))}) — BSSID kopyalanmış olabilir")
+    return None
+
+
+def check_known_bssid(
+    profile: TrustedProfile, security_types: set[str], channels: set
+) -> tuple[str | None, list[str]]:
+    """Bilinen (güvenilen) bir BSSID'yi denetler — BSSID kopyalama (README §3.3).
+
+    Saldırgan gerçek AP'nin BSSID'sini birebir kopyalayabilir; bu durumda OUI/LAA
+    kontrolü işe yaramaz. Ele veren şey güvenlik türünün profilden sapmasıdır.
+    """
+    reasons: list[str] = []
+    severities: list[str] = []
+    for sec in sorted(security_types - profile.security_types):
+        if security_rank(sec) < profile.min_security_rank:
+            severities.append(SEVERITY_CRITICAL)
+            reasons.append(
+                f"bssid_clone_downgrade: bilinen BSSID {sec} ile görüldü, profil "
+                f"{sorted(profile.security_types)} — BSSID kopyalanmış olabilir"
+            )
+        else:
+            severities.append(SEVERITY_HIGH)
+            reasons.append(
+                f"bssid_security_changed: bilinen BSSID {sec} ile görüldü, profil "
+                f"{sorted(profile.security_types)}"
+            )
+    dup = duplicate_bssid_reason(channels)
+    if dup:
+        severities.append(SEVERITY_HIGH)
+        reasons.append(dup)
+    return max_severity(severities), reasons
+
+
+def security_conflict_reason(security_types: set[str]) -> str | None:
+    """Güvenilmeyen bir SSID'nin aynı anda kategorik olarak farklı güvenlikle
+    yayınlanması (README §3.4): Open + şifreli ya da Enterprise + Enterprise-dışı.
+
+    WPA2-Personal + WPA3-Personal gibi meşru geçiş durumları uyarı üretmez.
+    """
+    types = {t for t in security_types if t}
+    if len(types) < 2:
+        return None
+    ranks = [security_rank(t) for t in types]
+    has_open = "OPEN" in types and max(ranks) > 0
+    enterprise = [t for t in types if "Enterprise" in t]
+    has_ent_mix = bool(enterprise) and len(enterprise) < len(types)
+    if has_open:
+        return (f"open_and_encrypted: aynı SSID hem şifresiz hem şifreli yayınlanıyor "
+                f"({', '.join(sorted(types))})")
+    if has_ent_mix:
+        return (f"enterprise_and_personal: aynı SSID hem Enterprise hem Enterprise-dışı "
+                f"yayınlanıyor ({', '.join(sorted(types))})")
+    return None
+
+
+def check_untrusted_ssid(bssids: dict[str, list]) -> tuple[list[str], dict[str, list[str]]]:
+    """Güvenilmeyen SSID için profil gerektirmeyen şüphe kontrolleri (README §3.4).
+
+    `bssids`: BSSID → bu taramadaki gözlemler. Döner: (reasons, {security_type: [bssid]}).
+    """
+    by_type: dict[str, set[str]] = {}
+    reasons: list[str] = []
+    for bssid, group in sorted(bssids.items()):
+        for o in group:
+            by_type.setdefault(o.security_type or "UNKNOWN", set()).add(bssid)
+        dup = duplicate_bssid_reason({o.channel for o in group})
+        if dup:
+            reasons.append(f"{dup} [{bssid}]")
+    conflict = security_conflict_reason(set(by_type))
+    if conflict:
+        reasons.insert(0, conflict)
+    return reasons, {t: sorted(b) for t, b in sorted(by_type.items())}

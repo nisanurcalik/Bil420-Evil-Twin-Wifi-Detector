@@ -15,6 +15,9 @@ const state = {
   pollTimer: null,
   registerMode: false,
   openDetails: new Set(),   // yenilemede açık kalan "bilinen BSSID" panelleri
+  surveySel: "all",         // survey kapsamı: all | live | <oturum id>
+  surveyOptsKey: "",        // select seçenekleri değişmediyse yeniden kurulmaz
+  surveyData: null,
 };
 
 // ------------------------------------------------------------------ DOM yardımcıları
@@ -316,6 +319,71 @@ async function refreshAlerts() {
   }
 }
 
+// ------------------------------------------------------------------ Şüpheli ağlar (README §3.4)
+
+async function dismissWarning(id) {
+  try {
+    await api(`/api/warnings/${id}/dismiss`, { method: "POST" });
+    toast({ kind: "ok", title: "Uyarı kapatıldı" });
+  } catch (e) {
+    if (!(e instanceof AuthError)) toast({ kind: "err", title: "İşlem başarısız", body: e.message });
+  }
+  refreshAll();
+}
+
+async function refreshWarnings() {
+  const container = $("warnings");
+  const history = $("alert-history").checked;
+  const data = await api("/api/warnings?status=" + (history ? "all" : "open"));
+  clear(container);
+  const list = data.warnings || [];
+  const openCount = list.filter((w) => w.status === "open").length;
+  $("warning-count").textContent = `(${openCount} açık)`;
+  if (list.length === 0) {
+    container.appendChild(el("p", "Şüpheli ağ yok.", "muted"));
+    return;
+  }
+  for (const w of list) {
+    const card = el("div", null, "alert-card sev-warn");
+    if (w.status !== "open") card.classList.add("closed");
+    const head = el("div", null, "alert-head");
+    head.appendChild(tag("ŞÜPHELİ", "sev-warn"));
+    head.appendChild(el("strong", displaySsid(w.ssid)));
+    if (w.status !== "open") head.appendChild(tag("kapatıldı", "status-tag"));
+    card.appendChild(head);
+
+    const ul = el("ul", null, "reasons");
+    for (const r of w.reasons || []) ul.appendChild(el("li", r));
+    card.appendChild(ul);
+
+    const dl = el("dl", null, "profile");
+    for (const [sec, bssids] of Object.entries(w.details || {})) {
+      kv(dl, sec, `${bssids.length} BSSID: ${bssids.join(", ")}`);
+    }
+    card.appendChild(dl);
+    card.appendChild(el("p",
+      `İlk görülme: ${fmtTime(w.first_seen_at)} · uyarı: ${fmtTime(w.alerted_at)} · son görülme: ${fmtTime(w.last_seen)}`,
+      "muted small"));
+    if (w.status === "open") {
+      const actions = el("div", null, "row");
+      actions.appendChild(button("Kapat", "", () => dismissWarning(w.id)));
+      card.appendChild(actions);
+    }
+    container.appendChild(card);
+  }
+}
+
+function notifyWarning(w) {
+  toast({
+    kind: "sev-warn",
+    title: "Şüpheli ağ",
+    body: `${displaySsid(w.ssid)} · ${(w.reasons || [])[0] || ""}`,
+    sticky: true,
+    actionLabel: "Uyarıya git",
+    onAction: () => $("warnings").scrollIntoView({ behavior: "smooth", block: "start" }),
+  });
+}
+
 function notifyAlert(alert) {
   toast({
     kind: severityClass(alert.severity),
@@ -470,11 +538,13 @@ async function refreshNetworks() {
   }
 
   for (const net of nets) {
-    const group = el("div", null, "ssid-group" + (net.trusted_id !== null ? " trusted" : ""));
+    const group = el("div", null, "ssid-group" + (net.trusted_id !== null ? " trusted" : "") +
+                                  (net.warning_id ? " suspect" : ""));
     const head = el("div", null, "section-head");
     const title = el("h3", displaySsid(net.ssid));
     if (net.ssid === "") title.classList.add("hidden-ssid");
     head.appendChild(title);
+    if (net.warning_id) head.appendChild(tag("şüpheli", "sev-warn"));
     if (net.trusted_id !== null) {
       head.appendChild(tag("güvenilen", "trusted-tag"));
     } else if (net.ssid !== "") {
@@ -516,6 +586,216 @@ async function refreshNetworks() {
   }
 }
 
+// ------------------------------------------------------------------ Survey (README §6)
+
+const PMF_LABEL = {
+  required: "zorunlu (required)", capable: "destekli (capable)", none: "yok", unknown: "bilinmiyor",
+};
+const bandLabel = (k) => (k === "unknown" ? "bilinmiyor" : k + " GHz");
+
+function pct(r) {
+  return r === null || r === undefined ? "-" : "%" + (r * 100).toFixed(1);
+}
+
+// Yatay bar chart: tek seri, sabit kategori sırası; değer + pay her satırda yazılı
+// (renk tek başına bilgi taşımaz). Genişlik CSSOM ile verilir — CSP'ye takılmaz.
+function renderBars(container, items, unit, labelFn) {
+  clear(container);
+  const total = items.reduce((s, i) => s + i.count, 0);
+  const max = Math.max(1, ...items.map((i) => i.count));
+  for (const it of items) {
+    const label = labelFn ? labelFn(it.key) : it.key;
+    const share = total ? it.count / total : 0;
+    const row = el("div", null, "bar-row" + (it.count === 0 ? " zero" : ""));
+    row.title = `${label}: ${it.count} ${unit} (${pct(share)})`;
+    row.appendChild(el("span", label, "bar-label"));
+    const track = el("div", null, "bar-track");
+    const fill = el("div", null, "bar-fill");
+    fill.style.width = (it.count / max) * 100 + "%";
+    track.appendChild(fill);
+    row.appendChild(track);
+    row.appendChild(el("span", total ? `${it.count} · ${pct(share)}` : "0", "bar-value"));
+    container.appendChild(row);
+  }
+}
+
+function stat(container, value, label) {
+  const box = el("div", null, "stat");
+  box.appendChild(el("span", String(value), "value"));
+  box.appendChild(el("span", label, "label"));
+  container.appendChild(box);
+}
+
+function renderSurvey() {
+  const d = state.surveyData;
+  if (!d) return;
+  const bySsid = $("survey-unit").value === "ssid";
+
+  const summary = $("survey-summary");
+  clear(summary);
+  stat(summary, d.unique_bssids, "unique BSSID");
+  stat(summary, d.unique_ssids, "unique SSID");
+  stat(summary, pct(bySsid ? d.open_ssid_ratio : d.open_bssid_ratio),
+       "Open oranı (" + (bySsid ? "SSID" : "BSSID") + ")");
+  stat(summary, pct(d.wpa3_bssid_ratio), "WPA3 kullanan BSSID");
+  stat(summary, pct(d.pmf_required_ratio), "PMF zorunlu BSSID");
+  stat(summary, d.scan_count, "tarama");
+
+  $("survey-sec-title").textContent = "Güvenlik türü (" + (bySsid ? "SSID" : "BSSID") + ")";
+  renderBars($("survey-security"), bySsid ? d.security_by_ssid : d.security_by_bssid,
+             bySsid ? "SSID" : "BSSID");
+  renderBars($("survey-bands"), d.bands, "BSSID", bandLabel);
+  renderBars($("survey-pmf"), d.pmf, "BSSID", (k) => PMF_LABEL[k] || k);
+
+  $("survey-note").textContent = d.unique_bssids === 0
+    ? "Bu kapsamda henüz gözlem yok. Bir konumda oturum başlatıp birkaç dakika tarama yapın."
+    : `Gizli SSID'li ${d.hidden_bssids} BSSID SSID sayımına katılmaz. ` +
+      "Open bir ağın taklidini güvenlik türü kontrolü yakalayamaz; tespit yalnızca OUI/LAA " +
+      "farkına kalır. OWE şifreli ama kimlik doğrulamasızdır, taklide yine açıktır.";
+}
+
+function renderSurveyControls(sess) {
+  // Kapsam seçici — seçenekler değişmediyse dokunma (açık dropdown kapanmasın).
+  const opts = [["all", "Tüm oturumlar"], ["live", "Anlık (son taramalar)"]].concat(
+    sess.sessions.map((s) => [String(s.id), `#${s.id} ${s.name}` + (s.active ? " (aktif)" : "")])
+  );
+  if (!opts.some((o) => o[0] === state.surveySel)) state.surveySel = "all";
+  const key = JSON.stringify(opts);
+  const sel = $("survey-select");
+  if (key !== state.surveyOptsKey) {
+    state.surveyOptsKey = key;
+    clear(sel);
+    for (const [value, label] of opts) {
+      const opt = el("option", label);
+      opt.value = value;
+      sel.appendChild(opt);
+    }
+  }
+  sel.value = state.surveySel;
+
+  // Aktif oturum kutusu / başlatma formu
+  const active = sess.sessions.find((s) => s.id === sess.active_id);
+  const form = $("survey-start-form");
+  const box = $("survey-active");
+  form.hidden = !!active;
+  box.hidden = !active && !sess.busy;
+  clear(box);
+  if (active) {
+    box.appendChild(el("span", null, "dot"));
+    box.appendChild(el("strong", "Kayıt sürüyor: " + active.name));
+    box.appendChild(el("span",
+      `başlangıç ${fmtTime(active.started_at)} · ${active.scan_count} tarama · ${active.bssid_count} BSSID`,
+      "muted"));
+    box.appendChild(button("Oturumu bitir", "small warn", () => stopSurvey(active)));
+  } else if (sess.busy) {
+    form.hidden = true;
+    box.appendChild(el("span", "Başka bir kullanıcının aktif survey oturumu var.", "muted"));
+  }
+
+  // Oturum listesi
+  $("survey-sessions-summary").textContent = `Oturumlar (${sess.sessions.length})`;
+  const list = $("survey-sessions");
+  clear(list);
+  if (sess.sessions.length === 0) {
+    list.appendChild(el("p", "Henüz oturum yok.", "muted small"));
+    return;
+  }
+  const table = el("table");
+  const hr = el("tr");
+  ["#", "Konum", "Başlangıç", "Bitiş", "Tarama", "BSSID", ""].forEach((h) => hr.appendChild(el("th", h)));
+  table.appendChild(hr);
+  for (const s of sess.sessions) {
+    const row = el("tr");
+    row.appendChild(el("td", String(s.id)));
+    row.appendChild(el("td", s.name));
+    row.appendChild(el("td", fmtTime(s.started_at)));
+    row.appendChild(el("td", s.active ? "devam ediyor" : fmtTime(s.ended_at)));
+    row.appendChild(el("td", String(s.scan_count)));
+    row.appendChild(el("td", String(s.bssid_count)));
+    const act = el("td");
+    act.appendChild(button("Göster", "small", () => selectSurvey(String(s.id))));
+    act.appendChild(button("Sil", "small danger", () => deleteSurvey(s)));
+    row.appendChild(act);
+    table.appendChild(row);
+  }
+  list.appendChild(table);
+}
+
+async function refreshSurvey() {
+  const sess = await api("/api/survey/sessions");
+  renderSurveyControls(sess);
+  state.surveyData = await api("/api/survey?session=" + encodeURIComponent(state.surveySel));
+  renderSurvey();
+}
+
+function selectSurvey(value) {
+  state.surveySel = value;
+  $("survey-select").value = value;
+  refreshSurvey().catch(() => {});
+}
+
+async function startSurvey(ev) {
+  ev.preventDefault();
+  const name = $("survey-name").value.trim();
+  if (!name) return;
+  try {
+    const s = await api("/api/survey/sessions", { method: "POST", body: { name } });
+    $("survey-name").value = "";
+    state.surveySel = String(s.id);
+    toast({ kind: "ok", title: "Survey oturumu başladı", body: s.name });
+  } catch (e) {
+    if (!(e instanceof AuthError)) toast({ kind: "err", title: "Oturum başlatılamadı", body: e.message });
+  }
+  refreshSurvey().catch(() => {});
+}
+
+async function stopSurvey(s) {
+  try {
+    await api(`/api/survey/sessions/${s.id}/stop`, { method: "POST" });
+    toast({ kind: "ok", title: "Survey oturumu bitti", body: s.name });
+  } catch (e) {
+    if (!(e instanceof AuthError)) toast({ kind: "err", title: "Oturum bitirilemedi", body: e.message });
+  }
+  refreshSurvey().catch(() => {});
+}
+
+async function deleteSurvey(s) {
+  const ok = await confirmDialog({
+    title: "Survey oturumu silinsin mi?",
+    message: `"${s.name}" oturumu silinecek. Gözlemleri artık survey'e sayılmaz ve 24 saat içinde temizlenir.`,
+    okLabel: "Sil",
+    danger: true,
+  });
+  if (!ok) return;
+  try {
+    await api(`/api/survey/sessions/${s.id}`, { method: "DELETE" });
+    toast({ kind: "ok", title: "Oturum silindi", body: s.name });
+  } catch (e) {
+    if (!(e instanceof AuthError)) toast({ kind: "err", title: "Silinemedi", body: e.message });
+  }
+  refreshSurvey().catch(() => {});
+}
+
+async function downloadSurveyCsv() {
+  try {
+    const res = await fetch("/api/survey?format=csv&session=" + encodeURIComponent(state.surveySel), {
+      headers: { Authorization: "Bearer " + state.token },
+    });
+    if (res.status === 401) { logout("Oturum süresi doldu, tekrar giriş yapın."); return; }
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const url = URL.createObjectURL(await res.blob());
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `survey-${state.surveySel}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  } catch (e) {
+    toast({ kind: "err", title: "CSV indirilemedi", body: e.message });
+  }
+}
+
 // ------------------------------------------------------------------ Yenileme + WebSocket
 
 let refreshing = false;
@@ -523,7 +803,8 @@ async function refreshAll() {
   if (!state.token || refreshing) return;
   refreshing = true;
   try {
-    await Promise.all([refreshHealth(), refreshAlerts(), refreshTrusted(), refreshNetworks()]);
+    await Promise.all([refreshHealth(), refreshAlerts(), refreshWarnings(), refreshTrusted(),
+                       refreshNetworks(), refreshSurvey()]);
   } catch (e) {
     if (!(e instanceof AuthError)) console.warn("yenileme hatası", e);
   } finally {
@@ -558,6 +839,9 @@ function connectWs() {
       refreshAll();
     } else if (msg.type === "alert") {
       notifyAlert(msg.alert);
+      refreshAll();
+    } else if (msg.type === "warning") {
+      notifyWarning(msg.warning);
       refreshAll();
     } else if (msg.type === "scanner_error") {
       refreshHealth();
@@ -603,8 +887,15 @@ function init() {
   $("auth-form").addEventListener("submit", onAuthSubmit);
   $("auth-toggle").addEventListener("click", () => setAuthMode(!state.registerMode));
   $("logout-btn").addEventListener("click", () => logout());
-  $("alert-history").addEventListener("change", () => refreshAlerts().catch(() => {}));
+  $("alert-history").addEventListener("change", () => {
+    refreshAlerts().catch(() => {});
+    refreshWarnings().catch(() => {});
+  });
   $("net-filter").addEventListener("input", () => refreshNetworks().catch(() => {}));
+  $("survey-start-form").addEventListener("submit", startSurvey);
+  $("survey-select").addEventListener("change", (ev) => selectSurvey(ev.target.value));
+  $("survey-unit").addEventListener("change", renderSurvey);
+  $("survey-csv").addEventListener("click", downloadSurveyCsv);
   setAuthMode(false);
   refreshHealth();
   setInterval(refreshHealth, POLL_MS);
