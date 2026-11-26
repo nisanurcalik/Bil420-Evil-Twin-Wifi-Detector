@@ -82,6 +82,29 @@ CREATE TABLE IF NOT EXISTS alerts (
     last_seen           TEXT
 );
 
+-- Güvenilmeyen SSID'ler için şüphe uyarıları (README §3.4). Profil gerektirmez,
+-- tüm kullanıcılar görür. SSID başına tek kayıt (dedup).
+CREATE TABLE IF NOT EXISTS ssid_warnings (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    ssid            TEXT NOT NULL UNIQUE,
+    reasons         TEXT NOT NULL DEFAULT '[]',   -- JSON
+    details         TEXT NOT NULL DEFAULT '{}',   -- JSON {security_type: [bssid]}
+    first_seen_at   TEXT NOT NULL,
+    alerted_at      TEXT NOT NULL,
+    last_seen       TEXT NOT NULL,
+    status          TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','dismissed'))
+);
+
+-- Survey oturumu (README §6). observations.survey_session = CAST(id AS TEXT).
+-- Aynı anda en fazla bir aktif (ended_at IS NULL) oturum olur: tek adaptör.
+CREATE TABLE IF NOT EXISTS survey_sessions (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id     INTEGER NOT NULL REFERENCES users(id),
+    name        TEXT NOT NULL,
+    started_at  TEXT NOT NULL,
+    ended_at    TEXT
+);
+
 CREATE TABLE IF NOT EXISTS trial_events (
     id        INTEGER PRIMARY KEY AUTOINCREMENT,
     scenario  TEXT NOT NULL,

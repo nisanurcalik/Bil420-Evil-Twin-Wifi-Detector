@@ -3,9 +3,9 @@
 Windows dizüstü bilgisayarın kendi Wi-Fi adaptörüyle çevredeki erişim noktalarını tarayan, kullanıcının güvendiği bir ağın (SSID) taklit edildiğini **profil tabanlı** kurallarla tespit edip canlı bir dashboard'da bildiren savunma odaklı bir sistem.
 
 Sistem üç parçadan oluşur:
-- **Detection:** Güvenilen ağlar için profil tabanlı Evil Twin tespiti, canlı alarm.
+- **Detection:** Güvenilen ağlar için profil tabanlı Evil Twin tespiti (yeni sahte AP'ler **ve** BSSID'si kopyalanmış AP'ler), canlı alarm. Güvenilmeyen ağlar için de profil gerektirmeyen şüphe uyarıları.
 - **Security Survey:** Çevredeki ağların güvenlik türlerinin (Open / WPA2 / WPA3 …) pasif olarak listelenmesi.
-- **Evaluation:** Tanımlı test senaryoları ve metriklerle (detection rate, latency, false alarms/hour) başarının ölçülmesi.
+- **Evaluation:** Saldırı türlerine göre tanımlı testler ve metriklerle (detection rate, latency, false alarms/hour) başarının ölçülmesi. Ölçüm araçları ürünün parçası değildir; dashboard'da evaluation'a ait bir şey yoktur (§7).
 
 ---
 
@@ -99,7 +99,35 @@ Trusted SSID yeni bir BSSID'den görüldüğünde:
 
 3. **Dedup:** Alarm üretilen BSSID için aynı alarm tekrar üretilmez; `last_seen` güncellenir. Kullanıcı alarmı `acknowledge` / `mark_false_positive` / `trust_bssid` yapabilir.
 
-### 3.3 Parametreler (config / env)
+### 3.3 Bilinen BSSID kuralı (BSSID kopyalama)
+Gerçek saldırı araçları (hostapd, airbase-ng, WiFi Pineapple) gerçek AP'nin BSSID'sini birebir kopyalayabilir. Bu durumda OUI ve LAA kontrolleri işe yaramaz, çünkü MAC adresi zaten "bilinen" bir adrestir. Bu yüzden bilinen BSSID'ler de her taramada denetlenir:
+
+| Kontrol | Sonuç |
+|---|---|
+| Bilinen BSSID, profilde olmayan ve **daha zayıf** bir güvenlik türüyle görüldü | `CRITICAL` (`bssid_clone_downgrade`) |
+| Bilinen BSSID, profilde olmayan aynı/güçlü seviyede bir türle görüldü | `HIGH` (`bssid_security_changed`) |
+| Aynı BSSID aynı taramada birden fazla kanalda görüldü (bilinen ya da yeni) | `HIGH` (`duplicate_bssid`) |
+
+- Sapma da `CONFIRM_N` tur art arda görülmeden alarm üretmez; arada normale dönerse sayaç sıfırlanır.
+- Aynı BSSID tek taramada birden fazla girdiyle gelirse hiçbiri ezilmez; yeni BSSID'lerde en zayıf güvenlik türü esas alınır.
+- Gerçek bir AP radyosu bir BSSID'yi tek kanalda yayınlar. Windows sürücüsü aynı BSSID'yi tek girdide birleştirirse `duplicate_bssid` tetiklenmez; asıl kanıt güvenlik türü sapmasıdır. Kampüs taramalarında tekrar eden BSSID girdisi görülmedi, yani bu kural meşru AP'lerde yanlış alarm üretmiyor.
+
+### 3.4 Güvenilmeyen ağlar için şüphe uyarısı
+Kullanıcı bir ağa güvenmediyse (ör. ilk kez gidilen bir kafe, havalimanı) profil yoktur. Yine de bazı durumlar profilsiz de şüphelidir. Güvenilmeyen ve gizli olmayan her SSID için:
+
+| Durum | Uyarı |
+|---|---|
+| Aynı SSID hem **şifresiz (Open)** hem şifreli yayınlanıyor | `open_and_encrypted` |
+| Aynı SSID hem **Enterprise** hem Enterprise-dışı yayınlanıyor | `enterprise_and_personal` |
+| Aynı BSSID aynı taramada birden fazla kanalda | `duplicate_bssid` |
+
+- Meşru geçiş durumları uyarı üretmez (ör. WPA2-Personal + WPA3-Personal, WPA2 + Transition).
+- Uyarı `CONFIRM_N` tur art arda görülünce üretilir. SSID başına tek kayıt tutulur (dedup); kapatılan uyarı tekrar açılmaz.
+- Profil olmadığı için hangi AP'nin gerçek olduğu bilinemez. Uyarı, güvenlik türüne göre hangi BSSID'lerin hangi türde yayın yaptığını gösterir.
+- Uyarılar ortam düzeyindedir (`ssid_warnings`); bir kullanıcının profiline bağlı değildir ve giriş yapmış her kullanıcı görür.
+- Kampüs taramalarında (11 SSID, ~150 BSS) hiç yanlış uyarı üretmedi.
+
+### 3.5 Parametreler (config / env)
 | Parametre | Başlangıç değeri | Not |
 |---|---|---|
 | `SCAN_INTERVAL_T` | 10 sn | Evaluation'da 5/10/20 denenecek |
@@ -107,7 +135,7 @@ Trusted SSID yeni bir BSSID'den görüldüğünde:
 | `SCAN_TIMEOUT` | 5 sn | scan_complete bekleme |
 | `BSSID_EXPIRE` | 5 dk | Görünmeyen BSSID'leri "aktif" listeden düşür |
 
-Teorik tespit süresi ≈ `CONFIRM_N × SCAN_INTERVAL_T` (+ tarama süresi). Raporda ölçülen değerle karşılaştırılacak.
+Teorik tespit süresi ≈ `CONFIRM_N × SCAN_INTERVAL_T` (+ tarama süresi). Raporda ölçülen değerle karşılaştırılacak. `CONFIRM_N` hem güvenilen ağ alarmlarına (§3.2, §3.3) hem güvenilmeyen ağ uyarılarına (§3.4) uygulanır.
 
 ---
 
@@ -125,7 +153,11 @@ observations(id, scan_id, ssid, bssid, rssi, channel, band, security_type,
 pending_bssids(trusted_network_id, bssid, consecutive_seen, first_seen)
 alerts(id, trusted_network_id, ssid, bssid, severity, reasons JSON,
        first_seen_at, alerted_at, status ENUM(open, acked, false_positive), last_seen)
-trial_events(id, scenario, event ENUM(start, hotspot_on, hotspot_off, end), at)
+ssid_warnings(id, ssid UNIQUE, reasons JSON, details JSON, first_seen_at, alerted_at,
+              last_seen, status ENUM(open, dismissed))        -- güvenilmeyen SSID uyarıları (§3.4)
+survey_sessions(id, user_id, name, started_at, ended_at NULL)   -- ended_at NULL = aktif (en fazla bir tane)
+trial_events(id, scenario, event ENUM(start, attack_on, attack_off, end), at,
+             scan_interval_t, confirm_n)                       -- yalnızca evaluation araçları yazar (§7)
 ```
 
 `observations` tablosu büyüyebilir; survey session'ı olmayan kayıtlara retention (örn. 24 saat) uygulanır.
@@ -151,20 +183,26 @@ DELETE /api/trusted/{id}
 DELETE /api/trusted/{id}/bssids/{bssid}  # bilinen BSSID'nin güvenini geri al (MEDIUM alarm açılır)
 GET    /api/alerts?status=open|acked|false_positive|all
 POST   /api/alerts/{id}/ack | /false-positive | /trust-bssid
-GET    /api/survey                # security type dağılımı (§6)
-POST   /api/survey/sessions       # survey session başlat/bitir
+GET    /api/warnings?status=open|dismissed|all   # güvenilmeyen SSID şüphe uyarıları (§3.4)
+POST   /api/warnings/{id}/dismiss
+GET    /api/survey?session=all|live|{id}&format=json|csv   # security type dağılımı (§6)
+GET    /api/survey/sessions       # oturum listesi + aktif oturum
+POST   /api/survey/sessions       # {name} → oturum başlat (aktif oturum varsa 409)
+POST   /api/survey/sessions/{id}/stop
+DELETE /api/survey/sessions/{id}  # oturumu sil (gözlemlerin etiketi kaldırılır)
 GET    /api/metrics               # scan sayısı, ort. scan süresi, alarm/saat
-POST   /api/trials/events         # evaluation event işaretleme (§7)
 GET    /api/health                # scanner durumu, location permission hatası vs.
-WS     /ws                        # scan_update, alert, scanner_error event'leri
+WS     /ws                        # scan_update, alert, warning, scanner_error event'leri
 ```
+Evaluation işaretlemesi için API endpoint'i yoktur; `scripts/run_trial.py` doğrudan veritabanına yazar (§7.3). Çalışan uygulamada evaluation'a ait bir yüzey bulunmaz.
 
 ### 5.3 Dashboard
-- Canlı ağ listesi (SSID grupları altında BSSID, RSSI, channel, security, LAA işareti, `auto_learned` etiketi)
+- Canlı ağ listesi (SSID grupları altında BSSID, RSSI, channel, security, LAA işareti, `auto_learned` etiketi; uyarılı güvenilmeyen SSID'lerde "şüpheli" etiketi)
 - Alarm paneli (severity rengi, sebepler, ack/false-positive butonları), alarm geçmişi
+- "Şüpheli ağlar" bölümü (güvenilmeyen SSID uyarıları, hangi BSSID hangi güvenlik türünde, kapatma)
 - Trusted networks yönetimi
-- Survey sayfası (basit bar chart)
-- Evaluation için "Start trial / Hotspot ON" butonları
+- Survey paneli (oturum başlat/bitir, bar chart, CSV)
+- Evaluation'a ait hiçbir kontrol yoktur (ürün ile test düzeneği ayrıdır, §7)
 - **XSS:** SSID'ler saldırgan kontrollü veridir (32 byte'a kadar keyfi içerik) → **her zaman `textContent`** ile basılır, asla `innerHTML`. Ek olarak sıkı bir **CSP** header (`default-src 'self'`, inline script yok). Test: `<img src=x onerror=alert(1)>` adlı SSID fixture'ı.
 - Non-UTF-8 / gizli (boş) SSID'ler güvenli şekilde gösterilir (`<hidden>`, hex fallback).
 
@@ -183,34 +221,61 @@ Amaç: Kampüsteki Wi-Fi güvenliğinin bugünkü durumunu **yalnızca pasif gö
 - Gizlilik: Raporda BSSID'ler maskelenir (son 3 byte), kişisel hotspot SSID'leri anonimleştirilir.
 - Export: `GET /api/survey?session=...&format=csv`
 
+**Kullanım:** Dashboard'daki "Güvenlik Taraması" panelinde konum adını yazıp oturumu başlat → birkaç dakika (en az ~10 tarama) bekle → "Oturumu bitir". Oturum açıkken scanner döngüsü her taramanın gözlemlerini oturum id'siyle etiketler; etiketli gözlemler retention ile silinmez. Aynı anda tek aktif oturum olabilir (tek adaptör).
+
+**Hesaplama ayrıntıları** (`app/survey/aggregation.py`):
+- Her BSSID bir kez sayılır, en güncel gözlemi esas alınır. Hatalı taramalar dahil edilmez.
+- SSID bazında temsilci security type, o SSID'nin BSSID'leri arasında en sık görülendir; eşitlikte daha zayıf olan seçilir (risk eksik gösterilmesin). Gizli SSID'ler SSID sayımına girmez.
+- `session=live` oturumdan bağımsız olarak son `BSSID_EXPIRE` penceresini özetler.
+- CSV: BSSID son 3 byte maskeli; telefon adı kalıbına uyan ya da tek BSSID'li + LAA + Enterprise olmayan SSID'ler `hotspot-N` olarak anonimleştirilir; `= + - @` ile başlayan SSID'ler formül enjeksiyonuna karşı `'` ile kaçışlanır.
+
 ---
 
 ## 7. Evaluation (başarı ölçümü)
 
-### 7.1 Senaryolar
-| ID | Senaryo | Beklenen |
-|---|---|---|
-| S1 | Trusted SSID ile aynı adla **şifresiz** telefon hotspot'u | `CRITICAL` alarm |
-| S2 | Aynı adla **şifreli (WPA2/WPA3-Personal)** hotspot | `HIGH` (security type + OUI/LAA farkı) |
-| S3 | Kampüste dolaşma: gerçek AP'ler arasında geçiş (yeni meşru BSSID'ler) | Alarm yok, `auto_learned` artar |
-| S4 (opsiyonel) | Hotspot'u kapat/aç, mesafe değiştir | Dedup çalışıyor, tekrar alarm yok |
+Ürün genel amaçlıdır; testler ise saldırı **türlerine** göre tanımlanır. Telefon hotspot'u yalnızca bir saldırganın sahte AP'sini taklit etmenin pratik yoludur (gerçek saldırıda hostapd, WiFi Pineapple vb. kullanılır). Ölçüm araçları ürünün dışındadır: dashboard'da ve API'de evaluation'a ait bir şey yoktur.
 
-Her S1/S2 denemesi en az 10 kez tekrarlanır; S3 için toplam en az 1 saatlik yürüyüş/sabit kayıt.
+### 7.1 Test ortamı
+Testler kampüste, güvenilen ağ olarak **TOBB-ETU** ile yapılır. Gerçek taramayla doğrulanan profil:
 
-### 7.2 Metrikler
-- **Detection rate** = yakalanan sahte AP / açılan sahte AP
-- **Detection latency** = `alerted_at − hotspot_on_at` → median ve p95
-  - `hotspot_on_at`: dashboard'daki "Hotspot ON" butonu veya `scripts/run_trial.py` ile işaretlenir
-  - Ayrıca `alerted_at − first_seen_at` (sistemin kendi gecikmesi) ayrı raporlanır
-- **False alarms per hour** (S3 süresince)
-- **Auto-learn sayısı** (S3), ortalama scan süresi, başarısız scan oranı
-- `SCAN_INTERVAL_T` × `CONFIRM_N` kombinasyonları için latency vs. false-alarm tablosu
-- (Opsiyonel) Aynı senaryo `netsh` backend ile koşularak cache'in latency'ye etkisi gösterilebilir
+| | Değer |
+|---|---|
+| Güvenlik | WPA3-Enterprise (PMF zorunlu), ~32 BSSID |
+| OUI | `bc:ab:f5`, `f4:4e:05`, `5c:b1:2e`; LAA yok |
+| Kardeş SSID'ler (aynı AP'ler) | `eduroam` (WPA2-Enterprise), `TOBB-ETU-MISAFIR` (**Open**) |
 
-### 7.3 Araçlar
-- `scripts/run_trial.py` — senaryo başlat/bitir, event işaretle
+**Sahte AP araçları:**
+- **Android telefon (birincil):** hotspot adı ayrı değiştirilebilir, şifresiz açılabilir, mobil veri kapalıyken açılabilir. Ayar: ad tam olarak `TOBB-ETU`, bant 2.4 GHz, mümkünse maksimum bağlantı 1.
+- **iPhone (yedek):** hotspot adı telefonun adıdır (Ayarlar → Genel → Hakkında → Ad), şifresiz açılamaz ve mobil veri gerektirir. Şifreli olduğu için kimse bağlanamaz. Apple dışı cihazlar hotspot'u çoğu zaman yalnızca Kişisel Erişim Noktası ekranı açıkken görür; "Maksimum Uyumluluk" açık olmalı.
+- Şifresiz denemelerde mobil veri kapalı tutulur: biri bağlansa bile internete çıkamaz. Her deneme yalnızca birkaç dakika sürer; test bitince ad ve güvenlik ayarı eski haline döndürülür.
+- Telefonlar hotspot'ta rastgele (LAA) MAC kullanır. Hotspot'u kapatıp açınca MAC değişirse her deneme yeni bir sahte AP olur; değişmezse denemeler arasında eski alarm kaydı temizlenir (`run_trial.py`).
+
+### 7.2 Testler
+| ID | Saldırı türü | Nasıl | Beklenen | Tekrar |
+|---|---|---|---|---|
+| T1 | Güvenlik düşürme: **şifresiz** klon | Android, güvenlik "Açık" | `CRITICAL` (downgrade + OUI + LAA) | ≥ 10 |
+| T2 | Güvenlik düşürme: **şifreli** klon (Enterprise → Personal) | Android ya da iPhone, WPA2/WPA3-Personal | `CRITICAL` (downgrade + OUI + LAA) | ≥ 10 |
+| T3 | **BSSID kopyalama** (§3.3) | Telefonlar MAC adresini değiştiremediği için birim testi ve mock senaryo; raporda "simülasyonla test edildi" diye açıkça belirtilir | `CRITICAL` / `HIGH` | test paketi |
+| T4 | **Yanlış alarm**: meşru dolaşma, sabit kayıt | Hotspot yok; kampüste yürüyüş + sabit oturma | Alarm/uyarı yok, `auto_learned` artar | ≥ 1 saat |
+| T5 | **Dedup**: aynı sahte AP'nin kapanıp açılması | Hotspot'u kapat/aç, uzaklaş/yaklaş (aynı MAC) | Tekrar alarm yok | ≥ 3 |
+| T6 | **Ayar duyarlılığı** | T1'i `SCAN_INTERVAL_T` ∈ {5, 10, 20} × `CONFIRM_N` ∈ {1, 2, 3} ile tekrarla | Latency vs. false-alarm tablosu | her kombinasyonda ≥ 3 |
+| T7 (ops.) | Güvenilmeyen ağ uyarısı (§3.4) | Güvenilmeyen bir Enterprise ağın (ör. eduroam) adıyla şifresiz hotspot | `open_and_encrypted` uyarısı | ≥ 3 |
+
+### 7.3 Metrikler
+- **Detection rate** = yakalanan sahte AP / açılan sahte AP (T1, T2)
+- **Detection latency** = `alerted_at − attack_on_at` → median ve p95
+  - `attack_on_at`: sahte AP'yi açtığın an, `scripts/run_trial.py` ile işaretlenir
+  - Ayrıca `alerted_at − first_seen_at` (sistemin kendi gecikmesi) ayrı raporlanır; aradaki fark, sahte AP'nin taramada görünene kadar geçen süredir (telefonun beacon başlatması + tarama aralığı)
+  - Teorik değer ≈ `CONFIRM_N × SCAN_INTERVAL_T` (+ tarama süresi) ile karşılaştırılır
+- **False alarms per hour** (T4 süresince, alarm + uyarı ayrı ayrı)
+- **Auto-learn sayısı** (T4), ortalama scan süresi, başarısız scan oranı
+- `SCAN_INTERVAL_T` × `CONFIRM_N` kombinasyonları için latency vs. false-alarm tablosu (T6)
+- (Opsiyonel) Aynı test `netsh` backend ile koşularak cache'in latency'ye etkisi gösterilebilir
+
+### 7.4 Araçlar (ürünün dışında)
+- `scripts/run_trial.py` — test başlat/bitir, `attack_on` / `attack_off` işaretle; o anki `SCAN_INTERVAL_T` ve `CONFIRM_N` değerlerini de kaydeder (T6 için gerekli). Denemeler arasında eski sahte AP'nin alarm kaydını temizleme seçeneği vardır. Doğrudan veritabanına yazar, API kullanmaz.
 - `scripts/eval_report.py` — DB'den metrikleri hesaplayıp CSV/Markdown tablo üretir
-- `scripts/capture_fixture.py` — gerçek tarama çıktısını anonimleştirip test fixture olarak kaydeder
+- `scripts/capture_fixture.py` (opsiyonel) — gerçek tarama çıktısını anonimleştirip test fixture olarak kaydeder
 
 ---
 
@@ -228,11 +293,11 @@ evil-twin-detector/
 │   │   ├── netsh.py          # netsh çıktı parser'ı (debug/fixture)
 │   │   └── mock.py           # fixture replay
 │   ├── detection/
-│   │   ├── profile.py        # profil çıkarma, OUI/LAA helper'ları
-│   │   └── engine.py         # confirm-n, kurallar, severity, dedup
+│   │   ├── profile.py        # profil çıkarma, OUI/LAA helper'ları, kural fonksiyonları (§3.2–3.4)
+│   │   └── engine.py         # confirm-n, kurallar, severity, dedup, güvenilmeyen SSID uyarıları
 │   ├── db/                   # schema, repository fonksiyonları
 │   ├── auth/                 # bcrypt, JWT, rate limiter
-│   ├── api/                  # routers: auth, networks, trusted, alerts, survey, metrics, trials, ws
+│   ├── api/                  # routers: auth, networks, trusted, alerts, warnings, survey, metrics, ws
 │   └── survey/               # aggregation
 ├── static/                   # dashboard (index.html, app.js, styles.css)
 ├── scripts/                  # run_trial.py, eval_report.py, capture_fixture.py
@@ -241,7 +306,9 @@ evil-twin-detector/
 │   ├── test_ie_parser.py
 │   ├── test_netsh_parser.py
 │   ├── test_profile.py
-│   ├── test_engine.py        # S1/S2/S3 senaryolarının mock versiyonları
+│   ├── test_engine.py        # T1–T5 + BSSID kopyalama (T3) + güvenilmeyen SSID uyarıları
+│   ├── test_api.py           # REST + WebSocket entegrasyon
+│   ├── test_survey.py
 │   └── test_auth.py
 ├── requirements.txt
 └── README.md
@@ -251,17 +318,29 @@ evil-twin-detector/
 
 ## 9. Implementasyon sırası
 
-| Faz | İş | Hedef |
-|---|---|---|
-| 1 | İskelet: FastAPI, config, SQLite schema, mock scanner | 21 Eki |
-| 2 | `wlanapi.py` (WlanScan + notification + BssList) + `ie_parser.py` + unit testler; location permission hata yönetimi | 26 Eki (midterm haftası, hafif) |
-| 3 | Detection engine (profil, confirm-n, severity, dedup) + engine testleri | 2 Kas |
-| 4 | Auth (register/login, bcrypt, JWT, rate limit) + REST + WebSocket | 9 Kas |
-| 5 | Dashboard (canlı liste, alarmlar, trusted yönetimi, CSP, XSS testi) | 16 Kas |
-| — | **Mid-milestone review** — çalışan tespit + dashboard + ilk S1 denemesi | 19 Kas |
-| 6 | Survey modülü + kampüs taraması | 24 Kas |
-| 7 | Evaluation denemeleri (S1–S3), `eval_report.py`, parametre taraması | 28 Kas |
-| 8 | Demo provası (telefon hotspot), rapor (8–10 sayfa) | Demo 1/3 Ara, rapor 5 Ara |
+| Faz | İş | Hedef | Durum |
+|---|---|---|---|
+| 1 | İskelet: FastAPI, config, SQLite schema, mock scanner | 21 Eki | ✓ |
+| 2 | `wlanapi.py` (WlanScan + notification + BssList) + `ie_parser.py` + unit testler; location permission hata yönetimi | 26 Eki | ✓ |
+| 3 | Detection engine (profil, confirm-n, severity, dedup) + engine testleri | 2 Kas | ✓ |
+| 4 | Auth (register/login, bcrypt, JWT, rate limit) + REST + WebSocket | 9 Kas | ✓ |
+| 5 | Dashboard (canlı liste, alarmlar, trusted yönetimi, CSP, XSS testi) | 16 Kas | ✓ |
+| 6 | Survey modülü (oturum, aggregation, CSV, dashboard paneli) | 24 Kas | ✓ kod; kampüs taraması yapılacak |
+| 6b | Plan revizyonu: BSSID kopyalama kuralı (§3.3), güvenilmeyen SSID uyarıları (§3.4), testlerin saldırı türlerine göre yeniden tanımlanması (§7) | 26 Kas | ✓ |
+| 7 | Evaluation araçları (`run_trial.py`, `eval_report.py`) + T1–T6 denemeleri | 29 Kas | |
+| 8 | Demo provası, rapor (8–10 sayfa) | Demo 1/3 Ara, rapor 5 Ara | |
+
+### 9.1 Demo planı (4 dk gösterim + 1 dk soru)
+**Önceden hazır:** Uygulama `wlanapi` ile çalışıyor; TOBB-ETU sakin bir anda (yakında sahte AP yokken) güvenilen ağ olarak eklenmiş; survey'de birkaç kampüs oturumu kayıtlı; önceki denemelerin alarmları temizlenmiş. Demo ayarı: `SCAN_INTERVAL_T=5`, `CONFIRM_N=2` → alarm ≈ 10–20 sn.
+
+| Süre | İçerik |
+|---|---|
+| 0:00–0:45 | Problem: Evil Twin nedir, neden tehlikeli (MITM, kimlik bilgisi çalma); sistemin yaklaşımı (pasif tarama + profil) |
+| 0:45–1:30 | Dashboard turu: aktif ağlar, TOBB-ETU profili (WPA3-Enterprise, 3 OUI, kardeş SSID'ler), survey grafikleri |
+| 1:30–3:00 | Canlı saldırı: Android'de şifresiz `TOBB-ETU` hotspot'u aç → beklerken kuralları anlat → `CRITICAL` bildirimi |
+| 3:00–4:00 | Alarmın sebepleri (downgrade + OUI + LAA), BSSID kopyalama ve güvenilmeyen ağ kuralları, sınırlamalar |
+
+**Yedek:** Android yoksa iPhone ile şifreli `TOBB-ETU` (yine `CRITICAL`). Canlı tarama çalışmazsa `SCANNER_BACKEND=mock` ile aynı akış ya da önceden çekilmiş kısa video.
 
 ---
 
@@ -283,8 +362,11 @@ Windows dışı geliştirme: `SCANNER_BACKEND=mock`.
 
 ## 11. Kapsam dışı ve sınırlamalar
 - **Aktif savunma yok** (deauth, bağlantı engelleme vs.); sistem yalnızca tespit ve bildirim yapar.
-- OUI ve security type'ı da taklit eden saldırgan (aynı üretici donanımı / BSSID spoofing + aynı enterprise ayarı) profil kontrollerini geçebilir. Enterprise ağlarda asıl savunma istemci tarafında sertifika doğrulamasıdır — raporda tartışılacak.
-- Open ağlarda security-type kontrolü anlamsızdır; tespit OUI/LAA'ya kalır.
+- **Deauth saldırısı tespiti yok:** Windows'ta monitor mode olmadığı için yönetim çerçeveleri (deauth/disassoc) görülemez.
+- **Karma / probe yanıtlama saldırıları** (istemcinin aradığı her SSID'ye yanıt veren AP) pasif taramayla güvenilir şekilde ayırt edilemez.
+- BSSID'yi **ve** güvenlik türünü birebir kopyalayan saldırgan (ör. kendi RADIUS'uyla sahte WPA3-Enterprise) yalnızca `duplicate_bssid` ile yakalanabilir; sürücü aynı BSSID'yi tek girdide birleştirirse hiç yakalanamaz. Yeni BSSID'li ama aynı üretici donanımı + aynı Enterprise ayarlı bir AP de profil kontrollerini geçer. Enterprise ağlarda asıl savunma istemci tarafında sertifika doğrulamasıdır — raporda tartışılacak.
+- Open ağlarda security-type kontrolü anlamsızdır; tespit OUI/LAA'ya kalır. Kampüste `TOBB-ETU-MISAFIR` bunun somut örneğidir.
+- Güvenilmeyen ağ uyarısı (§3.4) yalnızca kategorik güvenlik farkını görür; Open bir ağın Open taklidi ya da aynı türde şifreli taklit uyarı üretmez.
 - Tek adaptör, tek konum: sinyal gücü / konum tabanlı (RSSI anomaly) tespit kapsam dışı (future work).
 - Windows'a bağımlı (wlanapi); Linux için `iw`/nl80211 backend future work.
 

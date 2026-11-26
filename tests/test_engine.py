@@ -1,4 +1,9 @@
-"""Detection engine testleri — S1/S2/S3/S4 mock senaryoları (README §3.2, §7.1)."""
+"""Detection engine testleri (README §3, §7.2).
+
+Eski adlar → yeni test kimlikleri: s1 → T1/T2 (güvenlik düşürme), s2 → aynı/güçlü
+seviyede şifreli klon, s3 → T4 (yanlış alarm), s4 → T5 (dedup). BSSID kopyalama
+(T3) ve güvenilmeyen SSID uyarıları (T7) ayrı bölümlerde.
+"""
 
 from __future__ import annotations
 
@@ -16,9 +21,9 @@ from app.scanner.base import BssObservation, ScanResult
 T0 = datetime(2026, 11, 1, 12, 0, tzinfo=timezone.utc)
 
 
-def obs(ssid, bssid, sec, band="5", rssi=-50):
+def obs(ssid, bssid, sec, band="5", rssi=-50, channel=36):
     return BssObservation(
-        ssid=ssid, bssid=bssid, rssi=rssi, channel=36, band=band, security_type=sec,
+        ssid=ssid, bssid=bssid, rssi=rssi, channel=channel, band=band, security_type=sec,
         is_laa=bool(int(bssid[:2], 16) & 2),
     )
 
@@ -196,3 +201,141 @@ def test_untrusted_ssid_is_ignored(conn):
     run = Runner(c, confirm_n=1)
     r = run.scan(CAMPUS + [obs("Cafe", "02:00:00:00:00:01", "OPEN")])
     assert r.alerts == [] and r.auto_learned == [] and r.pending == []
+    assert r.warnings == []
+
+
+# ----------------------------------------------------------------- A1: BSSID kopyalama
+
+
+def test_cloned_known_bssid_with_open_is_critical(conn):
+    c, uid = conn
+    tid = trust(c, uid, "CAMPUS", CAMPUS)
+    run = Runner(c, confirm_n=2)
+    # Saldırgan gerçek AP'nin BSSID'sini birebir kopyalıyor (OUI/LAA aynı) ama şifresiz.
+    clone = obs("CAMPUS", "a4:3e:51:11:22:30", "OPEN", channel=6, band="2.4")
+    real_without_first = CAMPUS[1:]
+
+    r1 = run.scan(real_without_first + [clone])
+    assert r1.alerts == [] and r1.pending == [(tid, "a4:3e:51:11:22:30", 1)]
+    r2 = run.scan(real_without_first + [clone])
+    assert [a.severity for a in r2.alerts] == ["CRITICAL"]
+    assert r2.alerts[0].reasons[0].startswith("bssid_clone_downgrade")
+    # BSSID bilinenlerde kalır, alarm tekrar üretilmez (dedup)
+    assert "a4:3e:51:11:22:30" in {k["bssid"] for k in repository.known_bssids(c, tid)}
+    assert run.scan(real_without_first + [clone]).alerts == []
+
+
+def test_known_bssid_stronger_security_change_is_high(conn):
+    c, uid = conn
+    trust(c, uid, "HomeNet", HOME)
+    run = Runner(c, confirm_n=1)
+    r = run.scan([obs("HomeNet", "dc:a6:32:00:00:01", "WPA3-Personal")])
+    assert [a.severity for a in r.alerts] == ["HIGH"]
+    assert r.alerts[0].reasons[0].startswith("bssid_security_changed")
+
+
+def test_known_bssid_transient_mismatch_resets(conn):
+    c, uid = conn
+    tid = trust(c, uid, "CAMPUS", CAMPUS)
+    run = Runner(c, confirm_n=2)
+    clone = obs("CAMPUS", "a4:3e:51:11:22:30", "OPEN")
+    assert run.scan(CAMPUS[1:] + [clone]).alerts == []
+    assert run.scan(CAMPUS).alerts == []                    # normale döndü → sayaç sıfır
+    assert repository.pending_for(c, tid) == {}
+    assert run.scan(CAMPUS[1:] + [clone]).alerts == []      # yeniden 1
+
+
+def test_same_bssid_on_two_channels_is_flagged(conn):
+    c, uid = conn
+    trust(c, uid, "CAMPUS", CAMPUS)
+    run = Runner(c, confirm_n=1)
+    # Gerçek AP + aynı BSSID ve aynı güvenlikle başka kanalda bir kopya, aynı taramada.
+    twin = obs("CAMPUS", "a4:3e:51:11:22:30", "WPA2-Enterprise", channel=149)
+    r = run.scan(CAMPUS + [twin])
+    assert [a.severity for a in r.alerts] == ["HIGH"]
+    assert r.alerts[0].reasons == [
+        "duplicate_bssid: aynı BSSID aynı taramada 2 farklı kanalda (36, 149) "
+        "— BSSID kopyalanmış olabilir"]
+
+
+def test_both_entries_of_duplicate_bssid_are_kept(conn):
+    c, uid = conn
+    trust(c, uid, "CAMPUS", CAMPUS)
+    run = Runner(c, confirm_n=1)
+    # Yeni BSSID iki girdiyle: biri Enterprise, biri OPEN → en zayıfı esas alınır.
+    new = "a4:3e:51:55:55:55"
+    r = run.scan(CAMPUS + [obs("CAMPUS", new, "WPA2-Enterprise"),
+                           obs("CAMPUS", new, "OPEN", channel=1)])
+    assert [a.severity for a in r.alerts] == ["CRITICAL"]
+    kinds = {x.split(":")[0] for x in r.alerts[0].reasons}
+    assert kinds == {"security_downgrade", "duplicate_bssid"}
+
+
+# ----------------------------------------------------------------- A2: güvenilmeyen ağlar
+
+
+def test_untrusted_open_and_enterprise_mix_warns(conn):
+    c, _ = conn
+    run = Runner(c, confirm_n=2)
+    cafe = [obs("Airport", "a4:3e:51:00:00:01", "WPA2-Enterprise"),
+            obs("Airport", "a4:3e:51:00:00:02", "WPA2-Enterprise")]
+    fake = obs("Airport", "06:11:22:33:44:55", "OPEN")
+    assert run.scan(cafe).warnings == []
+    assert run.scan(cafe + [fake]).warnings == []          # confirm-n
+    r = run.scan(cafe + [fake])
+    assert len(r.warnings) == 1
+    w = r.warnings[0]
+    assert w.ssid == "Airport" and w.reasons[0].startswith("open_and_encrypted")
+    assert w.details == {"OPEN": ["06:11:22:33:44:55"],
+                         "WPA2-Enterprise": ["a4:3e:51:00:00:01", "a4:3e:51:00:00:02"]}
+    assert run.scan(cafe + [fake]).warnings == []          # dedup
+    assert len(repository.list_warnings(c, "open")) == 1
+
+
+def test_untrusted_enterprise_personal_mix_warns(conn):
+    c, _ = conn
+    run = Runner(c, confirm_n=1)
+    r = run.scan([obs("Corp", "a4:3e:51:00:00:01", "WPA3-Enterprise"),
+                  obs("Corp", "06:00:00:00:00:01", "WPA2-Personal")])
+    assert [w.reasons[0].split(":")[0] for w in r.warnings] == ["enterprise_and_personal"]
+
+
+@pytest.mark.parametrize("types", [
+    ["WPA2-Personal", "WPA3-Personal"],          # meşru WPA3 geçişi
+    ["WPA2-Personal", "WPA2/WPA3-Transition"],
+    ["OPEN", "OPEN"],
+])
+def test_untrusted_benign_mixes_do_not_warn(conn, types):
+    c, _ = conn
+    run = Runner(c, confirm_n=1)
+    r = run.scan([obs("Net", f"10:00:00:00:00:0{i}", t) for i, t in enumerate(types)])
+    assert r.warnings == []
+
+
+def test_trusted_and_hidden_ssids_are_not_warned(conn):
+    c, uid = conn
+    trust(c, uid, "CAMPUS", CAMPUS)
+    run = Runner(c, confirm_n=1)
+    r = run.scan(CAMPUS + [obs("CAMPUS", "02:aa:bb:cc:dd:ee", "OPEN"),
+                           obs("", "10:00:00:00:00:01", "OPEN"),
+                           obs("", "10:00:00:00:00:02", "WPA2-Enterprise")])
+    assert r.warnings == [] and len(r.alerts) == 1
+
+
+def test_untrusted_suspect_counter_requires_consecutive(conn):
+    c, _ = conn
+    run = Runner(c, confirm_n=2)
+    mix = [obs("X", "a4:3e:51:00:00:01", "WPA2-Enterprise"), obs("X", "06:00:00:00:00:01", "OPEN")]
+    assert run.scan(mix).warnings == []
+    assert run.scan(mix[:1]).warnings == []                 # çakışma kayboldu → sıfır
+    assert run.scan(mix).warnings == []
+    assert len(run.scan(mix).warnings) == 1
+
+
+def test_untrusted_duplicate_bssid_warns(conn):
+    c, _ = conn
+    run = Runner(c, confirm_n=1)
+    r = run.scan([obs("Kafe", "10:00:00:00:00:01", "WPA2-Personal", channel=1),
+                  obs("Kafe", "10:00:00:00:00:01", "WPA2-Personal", channel=11)])
+    assert len(r.warnings) == 1
+    assert r.warnings[0].reasons[0].startswith("duplicate_bssid")

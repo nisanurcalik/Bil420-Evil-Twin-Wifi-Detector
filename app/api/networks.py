@@ -24,6 +24,7 @@ def list_networks(
     conn: sqlite3.Connection = Depends(get_db), user: CurrentUser = Depends(get_current_user)
 ) -> dict:
     trusted = {r["ssid"]: r for r in repository.list_trusted(conn, user.id)}
+    user_alerts = repository.list_alerts(conn, user.id, None)
     annotations: dict[str, dict[str, dict]] = {}
     for ssid, row in trusted.items():
         tid = row["id"]
@@ -32,11 +33,17 @@ def list_networks(
             ann[k["bssid"]] = {"state": "known", "source": k["source"]}
         for p in repository.list_pending(conn, tid):
             ann[p["bssid"]] = {"state": "pending", "consecutive_seen": p["consecutive_seen"]}
-        for a in repository.list_alerts(conn, user.id, None):
-            if a["trusted_network_id"] == tid and a["bssid"] not in ann:
+        for a in user_alerts:   # en yeni önce → BSSID başına ilk görülen alarm
+            if a["trusted_network_id"] != tid:
+                continue
+            cur = ann.get(a["bssid"])
+            # Bilinen bir BSSID'nin alarmı (kopyalama) "known" etiketini ezer; ancak
+            # "BSSID'ye güven" ile kapatılmış (false_positive) alarm known'u ezmez.
+            if cur is None or (cur["state"] == "known" and a["status"] != "false_positive"):
                 ann[a["bssid"]] = {"state": "alert", "severity": a["severity"],
                                    "alert_status": a["status"], "alert_id": a["id"]}
         annotations[ssid] = ann
+    warnings = {w["ssid"]: w for w in repository.list_warnings(conn, "open")}
 
     latest_ok = repository.latest_ok_scan_id(conn)
     latest_at = None
@@ -69,6 +76,7 @@ def list_networks(
         {
             "ssid": ssid,
             "trusted_id": trusted[ssid]["id"] if ssid in trusted else None,
+            "warning_id": warnings[ssid]["id"] if ssid in warnings else None,
             "bssids": bssids,
         }
         for ssid, bssids in sorted(groups.items())

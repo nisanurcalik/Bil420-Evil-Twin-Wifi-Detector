@@ -21,7 +21,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from app import __version__
-from app.api import alerts, auth, metrics, networks, survey, trials, trusted, ws
+from app.api import alerts, auth, metrics, networks, survey, trials, trusted, warnings, ws
 from app.api.events import hub
 from app.auth.security import ALLOWED_ALG
 from app.config import get_settings
@@ -49,7 +49,8 @@ scanner_state: dict = {
 def _scan_once(scanner, engine: DetectionEngine, conn) -> tuple[int, ScanResult, EngineResult]:
     """Bloklayan kısım (thread'de): tarama + DB yazma + detection."""
     result = scanner.scan()
-    scan_id = repository.insert_scan(conn, result)
+    # Aktif survey oturumu varsa gözlemler onunla etiketlenir (README §6).
+    scan_id = repository.insert_scan(conn, result, repository.active_survey_tag(conn))
     detection = engine.process(conn, result)
     return scan_id, result, detection
 
@@ -69,6 +70,9 @@ async def _publish(scan_id: int, result: ScanResult, detection: EngineResult) ->
     })
     for alert in detection.alerts:
         await hub.broadcast({"type": "alert", "alert": alert.to_dict()}, user_id=alert.user_id)
+    for warning in detection.warnings:
+        # Güvenilmeyen SSID uyarıları ortam düzeyinde → tüm kullanıcılara.
+        await hub.broadcast({"type": "warning", "warning": warning.to_dict()})
 
 
 async def _scanner_loop(app: FastAPI) -> None:
@@ -152,6 +156,7 @@ app.include_router(auth.router)
 app.include_router(networks.router)
 app.include_router(trusted.router)
 app.include_router(alerts.router)
+app.include_router(warnings.router)
 app.include_router(survey.router)
 app.include_router(metrics.router)
 app.include_router(trials.router)

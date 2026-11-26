@@ -173,6 +173,56 @@ def test_revoke_auto_learned_creates_alert(env):
     assert client.get("/api/trusted", headers=h).json()["trusted"] == []
 
 
+def test_known_bssid_clone_shows_as_alert_in_networks(env):
+    client, conn = env
+    h = login(client)
+    scan(conn, CAMPUS)
+    client.post("/api/trusted", json={"ssid": "CAMPUS"}, headers=h)
+    engine = DetectionEngine(confirm_n=1)
+    clone = o("CAMPUS", "a4:3e:51:11:22:30", "OPEN")
+    res = scan(conn, [CAMPUS[1], clone], engine)
+    assert res.alerts[0].severity == "CRITICAL"
+    nets = {n["ssid"]: n for n in client.get("/api/networks", headers=h).json()["networks"]}
+    st = {b["bssid"]: b["status"] for b in nets["CAMPUS"]["bssids"]}["a4:3e:51:11:22:30"]
+    assert st["state"] == "alert" and st["severity"] == "CRITICAL"
+
+    # "BSSID'ye güven" ile kapatılınca yeniden known görünür
+    client.post(f"/api/alerts/{res.alerts[0].id}/trust-bssid", headers=h)
+    nets = {n["ssid"]: n for n in client.get("/api/networks", headers=h).json()["networks"]}
+    st = {b["bssid"]: b["status"] for b in nets["CAMPUS"]["bssids"]}["a4:3e:51:11:22:30"]
+    assert st["state"] == "known"
+
+
+def test_untrusted_warnings_api(env):
+    client, conn = env
+    h = login(client)
+    assert client.get("/api/warnings").status_code == 401
+    engine = DetectionEngine(confirm_n=1)
+    mix = [o("Airport", "a4:3e:51:00:00:01", "WPA2-Enterprise"),
+           o("Airport", "06:11:22:33:44:55", "OPEN")]
+    res = scan(conn, mix, engine)
+    wid = res.warnings[0].id
+
+    ws = client.get("/api/warnings", headers=h).json()["warnings"]
+    assert [w["ssid"] for w in ws] == ["Airport"]
+    assert ws[0]["details"]["OPEN"] == ["06:11:22:33:44:55"]
+    nets = {n["ssid"]: n for n in client.get("/api/networks", headers=h).json()["networks"]}
+    assert nets["Airport"]["warning_id"] == wid
+    assert nets["Airport"]["trusted_id"] is None
+
+    # başka kullanıcı da görür (ortam düzeyinde)
+    h2 = login(client, "bob")
+    assert len(client.get("/api/warnings", headers=h2).json()["warnings"]) == 1
+
+    assert client.post("/api/warnings/999/dismiss", headers=h).status_code == 404
+    assert client.post(f"/api/warnings/{wid}/dismiss", headers=h).json()["status"] == "dismissed"
+    assert client.get("/api/warnings", headers=h).json()["warnings"] == []
+    assert len(client.get("/api/warnings?status=all", headers=h).json()["warnings"]) == 1
+    nets = {n["ssid"]: n for n in client.get("/api/networks", headers=h).json()["networks"]}
+    assert nets["Airport"]["warning_id"] is None
+    assert scan(conn, mix, engine).warnings == []          # kapatılan uyarı tekrar açılmaz
+
+
 def test_ws_requires_auth(env):
     client, _ = env
     with client.websocket_connect("/ws") as ws:
