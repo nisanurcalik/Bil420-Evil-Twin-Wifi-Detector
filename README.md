@@ -163,8 +163,9 @@ alerts(id, trusted_network_id, ssid, bssid, severity, reasons JSON,
 ssid_warnings(id, ssid UNIQUE, reasons JSON, details JSON, first_seen_at, alerted_at,
               last_seen, status ENUM(open, dismissed))        -- güvenilmeyen SSID uyarıları (§3.4)
 survey_sessions(id, user_id, name, started_at, ended_at NULL)   -- ended_at NULL = aktif (en fazla bir tane)
-trial_events(id, scenario, event ENUM(start, attack_on, attack_off, end), at,
-             scan_interval_t, confirm_n)                       -- yalnızca evaluation araçları yazar (§7)
+trial_events(id, trial_id, scenario, ssid, event ENUM(start, attack_on, attack_off, end), at,
+             scan_interval_t, confirm_n, detail JSON)          -- yalnızca evaluation araçları yazar (§7)
+runtime_config(key, value, updated_at)                         -- çalışan sunucunun SCAN_INTERVAL_T / CONFIRM_N değeri
 ```
 
 `observations` tablosu büyüyebilir; survey session'ı olmayan kayıtlara retention (örn. 24 saat) uygulanır.
@@ -274,15 +275,28 @@ Testler kampüste, güvenilen ağ olarak **TOBB-ETU** ile yapılır. Gerçek tar
 - **Detection latency** = `alerted_at − attack_on_at` → median ve p95
   - `attack_on_at`: sahte AP'yi açtığın an, `scripts/run_trial.py` ile işaretlenir
   - Ayrıca `alerted_at − first_seen_at` (sistemin kendi gecikmesi) ayrı raporlanır; aradaki fark, sahte AP'nin taramada görünene kadar geçen süredir (telefonun beacon başlatması + tarama aralığı)
-  - Teorik değer ≈ `CONFIRM_N × SCAN_INTERVAL_T` (+ tarama süresi) ile karşılaştırılır
+  - İlk görülme→alarm, teorik değer ≈ `(CONFIRM_N − 1) × SCAN_INTERVAL_T` (+ tarama süresi) ile karşılaştırılır (§3.5)
 - **False alarms per hour** (T4 süresince, alarm + uyarı ayrı ayrı)
 - **Auto-learn sayısı** (T4), ortalama scan süresi, başarısız scan oranı
 - `SCAN_INTERVAL_T` × `CONFIRM_N` kombinasyonları için latency vs. false-alarm tablosu (T6)
 - (Opsiyonel) Aynı test `netsh` backend ile koşularak cache'in latency'ye etkisi gösterilebilir
 
 ### 7.4 Araçlar (ürünün dışında)
-- `scripts/run_trial.py` — test başlat/bitir, `attack_on` / `attack_off` işaretle; o anki `SCAN_INTERVAL_T` ve `CONFIRM_N` değerlerini de kaydeder (T6 için gerekli). Denemeler arasında eski sahte AP'nin alarm kaydını temizleme seçeneği vardır. Doğrudan veritabanına yazar, API kullanmaz.
-- `scripts/eval_report.py` — DB'den metrikleri hesaplayıp CSV/Markdown tablo üretir
+- `scripts/run_trial.py` — deneme oturumu (`start` … `end`) ve içindeki saldırı denemeleri (`attack_on` / `attack_off`). Sunucunun gerçek `SCAN_INTERVAL_T` ve `CONFIRM_N` değerini `runtime_config`'ten okuyup oturuma kaydeder (T6 için; script başka pencerede çalışsa da doğru değer). `attack_off` anında yakalanan alarmı `detail`'e kopyalar ve varsayılan olarak sahte AP'nin alarm kaydını siler: telefon aynı rastgele MAC'i tekrar kullanırsa dedup sonraki denemeyi engellemesin (`--keep` ile silinmez). Temizlenmemiş eski alarm yüzünden alarm gelmeyen deneme "geçersiz" işaretlenir ve orana katılmaz; sahte AP kapalıyken `clear` SSID'deki duran alarm kayıtlarını siler (ör. sahte AP deneme başlamadan görünüp alarm açtırdıysa). Doğrudan veritabanına yazar, API kullanmaz.
+- `scripts/eval_report.py` — Markdown rapor + `attempts.csv` / `windows.csv`: senaryo başına detection rate ve iki gecikme (median / nearest-rank p95), T4 oturumlarında alarm/sa ve uyarı/sa, auto-learn, tarama istatistikleri, T6 tablosu. Bir denemenin sahte AP alarmı = pencerede açılan en erken `CRITICAL` (yoksa en erken alarm); aynı penceredeki diğer alarmlar "ek alarm" olarak ayrıca listelenir.
+
+**Sahada kullanım** (sunucu ayrı pencerede `wlanapi` ile çalışırken, proje kökünde):
+
+```powershell
+.venv\Scripts\python.exe -m scripts.run_trial start T1     # T2, T4, T6 …; --ssid varsayılan TOBB-ETU
+.venv\Scripts\python.exe -m scripts.run_trial attempt      # Enter: sahte AP açıldı → alarm canlı beklenir → Enter: kapandı
+#   … attempt'i ≥ 10 kez tekrarla
+.venv\Scripts\python.exe -m scripts.run_trial end
+.venv\Scripts\python.exe -m scripts.run_trial status
+.venv\Scripts\python.exe -m scripts.eval_report --out eval_out
+```
+
+T4: `start T4` → hotspot olmadan ≥ 1 saat dolaş/otur → `end`. T6: sunucuyu `SCAN_INTERVAL_T` / `CONFIRM_N` ile yeniden başlat, her kombinasyon için ayrı `start T6` oturumu.
 - `scripts/capture_fixture.py` (opsiyonel) — gerçek tarama çıktısını anonimleştirip test fixture olarak kaydeder
 
 ---
@@ -308,7 +322,7 @@ evil-twin-detector/
 │   ├── api/                  # routers: auth, networks, trusted, alerts, warnings, survey, metrics, ws
 │   └── survey/               # aggregation
 ├── static/                   # dashboard (index.html, app.js, styles.css)
-├── scripts/                  # run_trial.py, eval_report.py, capture_fixture.py
+├── scripts/                  # run_trial.py, eval_report.py, trial_db.py (ortak DB işlemleri), capture_fixture.py
 ├── tests/
 │   ├── fixtures/             # gerçek kampüs tarama çıktıları (anonimleştirilmiş), IE byte örnekleri
 │   ├── test_ie_parser.py
@@ -317,7 +331,8 @@ evil-twin-detector/
 │   ├── test_engine.py        # T1–T5 + BSSID kopyalama (T3) + güvenilmeyen SSID uyarıları
 │   ├── test_api.py           # REST + WebSocket entegrasyon
 │   ├── test_survey.py
-│   └── test_auth.py
+│   ├── test_auth.py
+│   └── test_evaluation.py    # run_trial / eval_report: deneme akışı, metrikler, migration
 ├── requirements.txt
 └── README.md
 ```
@@ -335,7 +350,7 @@ evil-twin-detector/
 | 5 | Dashboard (canlı liste, alarmlar, trusted yönetimi, CSP, XSS testi) | 16 Kas | ✓ |
 | 6 | Survey modülü (oturum, aggregation, CSV, dashboard paneli) | 24 Kas | ✓ kod; kampüs taraması yapılacak |
 | 6b | Plan revizyonu: BSSID kopyalama kuralı (§3.3), güvenilmeyen SSID uyarıları (§3.4), testlerin saldırı türlerine göre yeniden tanımlanması (§7) | 26 Kas | ✓ |
-| 7 | Evaluation araçları (`run_trial.py`, `eval_report.py`) + T1–T6 denemeleri | 29 Kas | |
+| 7 | Evaluation araçları (`run_trial.py`, `eval_report.py`) + T1–T6 denemeleri | 29 Kas | ✓ araçlar; denemeler yapılacak |
 | 8 | Demo provası, rapor (8–10 sayfa) | Demo 1/3 Ara, rapor 5 Ara | |
 
 ### 9.1 Demo planı (4 dk gösterim + 1 dk soru)

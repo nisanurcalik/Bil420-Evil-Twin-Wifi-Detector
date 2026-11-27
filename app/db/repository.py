@@ -18,6 +18,24 @@ def now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+# --------------------------------------------------------------------------- runtime config
+
+
+def set_runtime_config(conn: sqlite3.Connection, values: dict) -> None:
+    """Çalışan sunucunun ayarlarını yazar (evaluation araçları gerçek değeri okusun)."""
+    ts = now_iso()
+    conn.executemany(
+        "INSERT INTO runtime_config (key, value, updated_at) VALUES (?, ?, ?) "
+        "ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+        [(k, str(v), ts) for k, v in values.items()],
+    )
+    conn.commit()
+
+
+def get_runtime_config(conn: sqlite3.Connection) -> dict[str, str]:
+    return {r["key"]: r["value"] for r in conn.execute("SELECT key, value FROM runtime_config")}
+
+
 # --------------------------------------------------------------------------- scans
 
 
