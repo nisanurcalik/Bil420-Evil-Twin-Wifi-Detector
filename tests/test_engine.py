@@ -51,9 +51,9 @@ def trust(c, uid, ssid, visible):
 
 
 class Runner:
-    def __init__(self, conn, confirm_n=2):
+    def __init__(self, conn, confirm_n=2, reappear_after_s=300):
         self.conn = conn
-        self.engine = DetectionEngine(confirm_n=confirm_n)
+        self.engine = DetectionEngine(confirm_n=confirm_n, reappear_after_s=reappear_after_s)
         self.i = 0
 
     def scan(self, observations, error=None):
@@ -160,6 +160,97 @@ def test_s4_dedup_no_repeat_alert(conn):
     assert total == 1
     row = c.execute("SELECT last_seen FROM alerts").fetchone()
     assert row["last_seen"] == (T0 + timedelta(seconds=70)).isoformat()
+
+
+# ----------------------------------------------------------------- kapatılmış alarmın yeniden açılması
+
+
+def _alert_and_close(c, run, observations, status):
+    alerts = []
+    while not alerts:
+        alerts = run.scan(observations).alerts
+    repository.set_alert_status(c, alerts[0].id, status)
+    return alerts[0]
+
+
+def test_acked_alert_reopens_when_same_bssid_downgrades(conn):
+    # Saha bulgusu (27.11.2026): T2'de onaylanan hotspot aynı MAC ile Open açıldı, alarm gelmedi.
+    c, uid = conn
+    trust(c, uid, "CAMPUS", CAMPUS)
+    run = Runner(c, confirm_n=2)
+    wpa2 = obs("CAMPUS", "ba:2c:fd:c6:f1:04", "WPA2-Personal", band="2.4")
+    first = _alert_and_close(c, run, CAMPUS + [wpa2], "acked")
+    assert first.severity == "CRITICAL"
+
+    open_ = obs("CAMPUS", "ba:2c:fd:c6:f1:04", "OPEN", band="2.4")
+    r = run.scan(CAMPUS + [open_])                    # onaylanmış BSSID → ek onay beklenmez
+    assert len(r.alerts) == 1
+    a = r.alerts[0]
+    assert a.id == first.id and a.reopened and a.severity == "CRITICAL"
+    assert a.reasons[-1] == ("reopened_security_changed: alarm sonrası güvenlik türü "
+                             "değişti (WPA2-Personal → OPEN)")
+    assert a.alerted_at == first.alerted_at           # latency ilk tespite göre kalır
+    row = repository.get_alert(c, first.id)
+    assert row["status"] == "open"
+    assert c.execute("SELECT COUNT(*) FROM alerts").fetchone()[0] == 1
+    assert run.scan(CAMPUS + [open_]).alerts == []    # zaten açık → tekrar bildirilmez
+
+
+def test_acked_alert_reopen_raises_severity(conn):
+    c, uid = conn
+    trust(c, uid, "HomeNet", HOME)
+    run = Runner(c, confirm_n=1)
+    # Aynı tür, telefon → HIGH; sonra aynı MAC şifresiz → CRITICAL'a yükselir.
+    first = _alert_and_close(c, run, HOME + [obs("HomeNet", "06:11:22:33:44:55", "WPA2-Personal")],
+                             "acked")
+    assert first.severity == "HIGH"
+    r = run.scan(HOME + [obs("HomeNet", "06:11:22:33:44:55", "OPEN")])
+    assert [(a.id, a.severity) for a in r.alerts] == [(first.id, "CRITICAL")]
+
+
+def test_acked_alert_stays_closed_when_nothing_changes(conn):
+    c, uid = conn
+    trust(c, uid, "CAMPUS", CAMPUS)
+    run = Runner(c, confirm_n=1, reappear_after_s=300)
+    fake = obs("CAMPUS", "02:aa:bb:cc:dd:ee", "OPEN")
+    _alert_and_close(c, run, CAMPUS + [fake], "acked")
+    for present in [1, 0, 0, 1, 1]:                    # kısa kesinti (< 300 sn)
+        assert run.scan(CAMPUS + ([fake] if present else [])).alerts == []
+
+
+def test_acked_alert_reopens_after_long_absence(conn):
+    c, uid = conn
+    trust(c, uid, "CAMPUS", CAMPUS)
+    run = Runner(c, confirm_n=1, reappear_after_s=30)   # tarama aralığı 10 sn
+    fake = obs("CAMPUS", "02:aa:bb:cc:dd:ee", "OPEN")
+    first = _alert_and_close(c, run, CAMPUS + [fake], "acked")
+    for _ in range(3):
+        run.scan(CAMPUS)                               # 40 sn görünmedi
+    r = run.scan(CAMPUS + [fake])
+    assert [a.id for a in r.alerts] == [first.id]
+    assert r.alerts[0].reasons[-1].startswith("reopened_reappeared")
+
+
+def test_false_positive_is_not_reopened_on_reappearance(conn):
+    c, uid = conn
+    trust(c, uid, "CAMPUS", CAMPUS)
+    run = Runner(c, confirm_n=1, reappear_after_s=30)
+    fake = obs("CAMPUS", "02:aa:bb:cc:dd:ee", "OPEN")
+    _alert_and_close(c, run, CAMPUS + [fake], "false_positive")
+    for _ in range(3):
+        run.scan(CAMPUS)
+    assert run.scan(CAMPUS + [fake]).alerts == []
+
+
+def test_clone_alert_not_reopened_when_real_ap_returns(conn):
+    # Bilinen BSSID'nin Open klonu alarm verdi ve onaylandı; gerçek AP aynı BSSID'yle
+    # profile uygun türde (Enterprise) görülünce alarm yeniden açılmamalı.
+    c, uid = conn
+    trust(c, uid, "CAMPUS", CAMPUS)
+    run = Runner(c, confirm_n=1)
+    clone = obs("CAMPUS", "a4:3e:51:11:22:30", "OPEN")
+    _alert_and_close(c, run, CAMPUS[1:] + [clone], "acked")
+    assert run.scan(CAMPUS).alerts == []
 
 
 def test_pending_resets_when_not_consecutive(conn):

@@ -82,6 +82,8 @@ Hiçbir ağ otomatik güvenilir değildir; kullanıcı dashboard'dan bir SSID'yi
 - **LAA policy (`allow_laa`)**: profilde locally administered BSSID var mı? Bazı kurumsal AP'ler (özellikle çoklu SSID yayınlayanlar) meşru olarak LAA BSSID kullanır; bu durumda LAA tek başına alarm sebebi olmaz.
 - Görülen band'ler (2.4 / 5 / 6 GHz) — bilgi amaçlı, kural değil.
 
+Profil yalnızca "trust" anındaki **son hatasız taramadan** çıkarılır; birkaç taramanın birleşimi bilinçli olarak kullanılmaz, çünkü az önce kapatılmış bir sahte AP önceki taramalardan profile sızabilir. Bunun bedeli, o an görünmeyen meşru bir üreticinin eksik kalmasıdır: saha testinde profil `5c:b1:2e`'yi görmedi ve uzaktaki gerçek AP `unknown_oui` (HIGH) yanlış alarmı verdi. Kullanıcı tek sebebi `unknown_oui` olan bir alarmda **"Üreticiye güven"** (`trust-oui`) diyerek OUI'yi profile ekler; aynı OUI'den yalnızca bu sebeple açık olan alarmlar da kapanır. Güvenlik türü düşük ya da LAA olan alarmlarda bu seçenek yoktur.
+
 ### 3.2 Yeni BSSID kuralı
 Trusted SSID yeni bir BSSID'den görüldüğünde:
 1. **Confirmation:** BSSID art arda `CONFIRM_N` taramada görülmeden karar verilmez (`pending` durumunda bekler).
@@ -97,7 +99,10 @@ Trusted SSID yeni bir BSSID'den görüldüğünde:
 
    Birden fazla uyumsuzluk varsa en yüksek severity alınır, tüm sebepler `reasons[]` içinde saklanır.
 
-3. **Dedup:** Alarm üretilen BSSID için aynı alarm tekrar üretilmez; `last_seen` güncellenir. Kullanıcı alarmı `acknowledge` / `mark_false_positive` / `trust_bssid` yapabilir.
+3. **Dedup:** Alarm üretilen BSSID için ikinci alarm üretilmez; `last_seen` güncellenir. Kullanıcı alarmı `acknowledge` / `mark_false_positive` / `trust_bssid` / `trust_oui` yapabilir.
+4. **Yeniden açma:** Kapatılmış alarm, aynı kayıt üzerinde yeniden açılır (`alerted_at` değişmez, ek `CONFIRM_N` beklenmez):
+   - BSSID alarmdan sonra profile göre şüpheli **yeni bir güvenlik türüyle** görülürse (`reopened_security_changed`; severity gerekirse yükselir). Saha testinde onaylanan WPA2-Personal hotspot aynı MAC ile Open açılınca sessiz kalınmıştı; bu kural o boşluğu kapatır. Gerçek AP'nin BSSID'si kopyalanmışsa ve gerçek AP profile uygun türle geri dönerse alarm açılmaz.
+   - **Onaylanmış** (acked) alarmın BSSID'si `ALERT_REAPPEAR_S` boyunca görünmeyip geri gelirse (`reopened_reappeared`). "Yanlış alarm" işaretlenenler bu yolla açılmaz.
 
 ### 3.3 Bilinen BSSID kuralı (BSSID kopyalama)
 Gerçek saldırı araçları (hostapd, airbase-ng, WiFi Pineapple) gerçek AP'nin BSSID'sini birebir kopyalayabilir. Bu durumda OUI ve LAA kontrolleri işe yaramaz, çünkü MAC adresi zaten "bilinen" bir adrestir. Bu yüzden bilinen BSSID'ler de her taramada denetlenir:
@@ -134,8 +139,9 @@ Kullanıcı bir ağa güvenmediyse (ör. ilk kez gidilen bir kafe, havalimanı) 
 | `CONFIRM_N` | 2 | 1/2/3 denenecek → latency vs. false alarm trade-off |
 | `SCAN_TIMEOUT` | 5 sn | scan_complete bekleme |
 | `BSSID_EXPIRE` | 5 dk | Görünmeyen BSSID'leri "aktif" listeden düşür |
+| `ALERT_REAPPEAR_S` | 5 dk | Onaylanmış alarmın BSSID'si bu süre görünmeyip geri gelirse alarm yeniden açılır (§3.2) |
 
-Teorik tespit süresi ≈ `CONFIRM_N × SCAN_INTERVAL_T` (+ tarama süresi). Raporda ölçülen değerle karşılaştırılacak. `CONFIRM_N` hem güvenilen ağ alarmlarına (§3.2, §3.3) hem güvenilmeyen ağ uyarılarına (§3.4) uygulanır.
+İlk görülme taraması da sayaca dahil olduğundan, ilk görülmeden alarma kadar teorik süre ≈ `(CONFIRM_N − 1) × SCAN_INTERVAL_T` + tarama süresi. Kampüs testinde (`CONFIRM_N` = 2, T = 10 sn) ölçülen 13 sn bununla uyumlu. Saldırının başlangıcından ölçülen süreye ayrıca sahte AP'nin yayına geçmesi ve sonraki taramayı bekleme (0–T) eklenir; ilk testte bu kısım ~27 sn sürdü. `CONFIRM_N` hem güvenilen ağ alarmlarına (§3.2, §3.3) hem güvenilmeyen ağ uyarılarına (§3.4) uygulanır.
 
 ---
 
@@ -152,7 +158,8 @@ observations(id, scan_id, ssid, bssid, rssi, channel, band, security_type,
              cipher, pmf, is_laa, survey_session NULL)   -- survey ve evaluation için ham veri
 pending_bssids(trusted_network_id, bssid, consecutive_seen, first_seen)
 alerts(id, trusted_network_id, ssid, bssid, severity, reasons JSON,
-       first_seen_at, alerted_at, status ENUM(open, acked, false_positive), last_seen)
+       first_seen_at, alerted_at, status ENUM(open, acked, false_positive), last_seen,
+       security_types JSON)                                  -- alarmlı BSSID'nin görüldüğü türler (§3.2 yeniden açma)
 ssid_warnings(id, ssid UNIQUE, reasons JSON, details JSON, first_seen_at, alerted_at,
               last_seen, status ENUM(open, dismissed))        -- güvenilmeyen SSID uyarıları (§3.4)
 survey_sessions(id, user_id, name, started_at, ended_at NULL)   -- ended_at NULL = aktif (en fazla bir tane)
@@ -183,6 +190,7 @@ DELETE /api/trusted/{id}
 DELETE /api/trusted/{id}/bssids/{bssid}  # bilinen BSSID'nin güvenini geri al (MEDIUM alarm açılır)
 GET    /api/alerts?status=open|acked|false_positive|all
 POST   /api/alerts/{id}/ack | /false-positive | /trust-bssid
+POST   /api/alerts/{id}/trust-oui   # yalnızca tek sebebi unknown_oui olan alarm: OUI'yi profile ekle (§3.1)
 GET    /api/warnings?status=open|dismissed|all   # güvenilmeyen SSID şüphe uyarıları (§3.4)
 POST   /api/warnings/{id}/dismiss
 GET    /api/survey?session=all|live|{id}&format=json|csv   # security type dağılımı (§6)
@@ -257,7 +265,7 @@ Testler kampüste, güvenilen ağ olarak **TOBB-ETU** ile yapılır. Gerçek tar
 | T2 | Güvenlik düşürme: **şifreli** klon (Enterprise → Personal) | Android ya da iPhone, WPA2/WPA3-Personal | `CRITICAL` (downgrade + OUI + LAA) | ≥ 10 |
 | T3 | **BSSID kopyalama** (§3.3) | Telefonlar MAC adresini değiştiremediği için birim testi ve mock senaryo; raporda "simülasyonla test edildi" diye açıkça belirtilir | `CRITICAL` / `HIGH` | test paketi |
 | T4 | **Yanlış alarm**: meşru dolaşma, sabit kayıt | Hotspot yok; kampüste yürüyüş + sabit oturma | Alarm/uyarı yok, `auto_learned` artar | ≥ 1 saat |
-| T5 | **Dedup**: aynı sahte AP'nin kapanıp açılması | Hotspot'u kapat/aç, uzaklaş/yaklaş (aynı MAC) | Tekrar alarm yok | ≥ 3 |
+| T5 | **Dedup**: aynı sahte AP'nin kapanıp açılması | Hotspot'u kapat/aç, uzaklaş/yaklaş (aynı MAC, aynı güvenlik) | Yeni alarm yok; açık alarm aynı kalır (onaylanmışsa ancak `ALERT_REAPPEAR_S`'den uzun kesintide yeniden açılır) | ≥ 3 |
 | T6 | **Ayar duyarlılığı** | T1'i `SCAN_INTERVAL_T` ∈ {5, 10, 20} × `CONFIRM_N` ∈ {1, 2, 3} ile tekrarla | Latency vs. false-alarm tablosu | her kombinasyonda ≥ 3 |
 | T7 (ops.) | Güvenilmeyen ağ uyarısı (§3.4) | Güvenilmeyen bir Enterprise ağın (ör. eduroam) adıyla şifresiz hotspot | `open_and_encrypted` uyarısı | ≥ 3 |
 

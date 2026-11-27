@@ -253,7 +253,14 @@ const ACTION_DONE = {
   "ack": "Alarm onaylandı",
   "false-positive": "Yanlış alarm olarak işaretlendi",
   "trust-bssid": "BSSID güvenilir olarak eklendi",
+  "trust-oui": "Üretici (OUI) profile eklendi",
 };
+
+// Tek sebebi bilinmeyen üretici olan alarm: güvenlik türü ve LAA uyumlu →
+// profil güven anında bu üreticiyi görmemiş olabilir (README §3.1).
+function onlyUnknownOui(reasons) {
+  return (reasons || []).length > 0 && reasons.every((r) => r.startsWith("unknown_oui"));
+}
 
 async function alertAction(id, action) {
   try {
@@ -313,6 +320,18 @@ async function refreshAlerts() {
         });
         if (ok) alertAction(a.id, "trust-bssid");
       }));
+      if (onlyUnknownOui(a.reasons)) {
+        const oui = a.bssid.split(":").slice(0, 3).join(":");
+        actions.appendChild(button("Üreticiye güven", "warn", async () => {
+          const ok = await confirmDialog({
+            title: "Üreticiye güvenilsin mi?",
+            message: `${oui} üreticisi "${displaySsid(a.ssid)}" profiline eklenecek. Bu üreticiden aynı güvenlik türüyle yayın yapan AP'ler artık alarm üretmez; yalnızca bu sebeple açık olan benzer alarmlar da kapanır.`,
+            okLabel: "Güven",
+            danger: true,
+          });
+          if (ok) alertAction(a.id, "trust-oui");
+        }));
+      }
       card.appendChild(actions);
     }
     container.appendChild(card);
@@ -387,7 +406,9 @@ function notifyWarning(w) {
 function notifyAlert(alert) {
   toast({
     kind: severityClass(alert.severity),
-    title: `${alert.severity} — olası Evil Twin`,
+    title: alert.reopened
+      ? `${alert.severity} — alarm yeniden açıldı`
+      : `${alert.severity} — olası Evil Twin`,
     body: `${displaySsid(alert.ssid)} · ${alert.bssid}`,
     sticky: true,
     actionLabel: "Alarma git",

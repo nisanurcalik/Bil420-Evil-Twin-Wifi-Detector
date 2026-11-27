@@ -5,7 +5,9 @@ known, alerts, warnings) SQLite'ta tutulur; böylece API ile paylaşılır ve
 yeniden başlatmada kaybolmaz.
 
 Güvenilen (trusted) bir SSID için taramada görülen her BSSID:
-  - daha önce alarm üretilmiş → yalnızca alarmın last_seen'i güncellenir (dedup).
+  - daha önce alarm üretilmiş → yeni alarm üretilmez, last_seen güncellenir (dedup);
+    kapatılmış alarm şüpheli güvenlik türü değişiminde ya da uzun aradan sonra
+    yeniden görülünce tekrar açılır (`_maybe_reopen`).
   - known_bssids'te → last_seen güncellenir ve BSSID kopyalama kontrolü yapılır
     (güvenlik türü profilden sapıyor mu, aynı BSSID birden fazla kanalda mı).
   - yeni → profil kontrolü (güvenlik, OUI, LAA).
@@ -19,8 +21,10 @@ aynı BSSID'nin birden fazla kanalda görülmesi → `ssid_warnings`.
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from dataclasses import dataclass, field
+from datetime import datetime
 
 from app.db import repository
 from app.detection.profile import (  # noqa: F401 — engine üzerinden de erişilsin
@@ -48,6 +52,7 @@ class Alert:
     reasons: list[str] = field(default_factory=list)
     first_seen_at: str | None = None
     alerted_at: str | None = None
+    reopened: bool = False      # kapatılmış alarm yeniden açıldı (yeni alarm değil)
 
     def to_dict(self) -> dict:
         return {
@@ -60,6 +65,7 @@ class Alert:
             "first_seen_at": self.first_seen_at,
             "alerted_at": self.alerted_at,
             "status": "open",
+            "reopened": self.reopened,
         }
 
 
@@ -94,10 +100,11 @@ class EngineResult:
 
 
 class DetectionEngine:
-    def __init__(self, confirm_n: int = 2) -> None:
+    def __init__(self, confirm_n: int = 2, reappear_after_s: int = 300) -> None:
         if confirm_n < 1:
             raise ValueError("confirm_n >= 1 olmalı")
         self.confirm_n = confirm_n
+        self.reappear_after_s = reappear_after_s
         # Güvenilmeyen SSID şüpheleri için art arda görülme sayacı: ssid → (count, first_seen).
         # Bellekte tutulur; yeniden başlatmada sıfırlanması yalnızca CONFIRM_N tur gecikme demek.
         self._suspect: dict[str, tuple[int, str]] = {}
@@ -132,7 +139,8 @@ class DetectionEngine:
                          out: EngineResult) -> None:
         tid = int(row["id"])
         known = profile.bssids
-        alerted = repository.alert_bssids(conn, tid)
+        # touch_alerts'ten ÖNCE okunur: yeniden görülme boşluğu eski last_seen'e göre ölçülür.
+        alerted = repository.latest_alerts_by_bssid(conn, tid)
         pending = repository.pending_for(conn, tid)
 
         repository.touch_known(conn, tid, [b for b in seen if b in known], ts)
@@ -140,6 +148,7 @@ class DetectionEngine:
 
         for bssid, group in seen.items():
             if bssid in alerted:
+                self._maybe_reopen(conn, row, profile, bssid, group, alerted[bssid], ts, out)
                 continue
             channels = {o.channel for o in group}
             if bssid in known:
@@ -172,7 +181,8 @@ class DetectionEngine:
                 out.auto_learned.append((tid, bssid))
                 continue
             alert_id = repository.insert_alert(
-                conn, tid, profile.ssid, bssid, severity, reasons, first_seen, ts
+                conn, tid, profile.ssid, bssid, severity, reasons, first_seen, ts,
+                security_types={o.security_type for o in group if o.security_type},
             )
             out.alerts.append(Alert(
                 id=alert_id, trusted_network_id=tid, user_id=int(row["user_id"]),
@@ -184,6 +194,55 @@ class DetectionEngine:
         for bssid in pending:
             if bssid not in seen:
                 repository.delete_pending(conn, tid, bssid)
+
+    def _maybe_reopen(self, conn, row, profile, bssid: str, group: list, alert,
+                      ts: str, out: EngineResult) -> None:
+        """Kapatılmış bir alarmı gerekiyorsa yeniden açar (README §3.2 dedup).
+
+        Dedup aynı BSSID için ikinci alarm üretmez; ama kapatılmış alarm şu
+        durumlarda yeniden açılır:
+          - BSSID, alarmdan sonra profile göre şüpheli YENİ bir güvenlik türüyle
+            görüldü (ör. WPA2-Personal sahte AP'nin aynı MAC ile Open'a geçmesi).
+          - Onaylanmış (acked) alarmın BSSID'si `reappear_after_s` görünmedikten
+            sonra geri geldi. "Yanlış alarm" işaretlenenler bu yolla açılmaz.
+        Bu BSSID zaten bir kez CONFIRM_N ile doğrulandığından ek onay beklenmez.
+        """
+        if alert["status"] == "open":
+            return
+        types_now = {o.security_type for o in group if o.security_type}
+        recorded = set(json.loads(alert["security_types"] or "[]"))
+        new_types = types_now - recorded if recorded else set()
+
+        severity, reason = None, None
+        if new_types:
+            if bssid in profile.bssids:
+                severity, _ = check_known_bssid(profile, new_types, set())
+            else:
+                weakest = min(new_types, key=security_rank)
+                severity, _ = check_new_bssid(profile, bssid, weakest)
+            if severity is not None:
+                reason = (f"reopened_security_changed: alarm sonrası güvenlik türü değişti "
+                          f"({', '.join(sorted(recorded))} → {', '.join(sorted(new_types))})")
+        if reason is None and alert["status"] == "acked" and alert["last_seen"]:
+            gap = (datetime.fromisoformat(ts)
+                   - datetime.fromisoformat(alert["last_seen"])).total_seconds()
+            if gap >= self.reappear_after_s:
+                reason = ("reopened_reappeared: onaylanmış alarmın BSSID'si "
+                          f"{self.reappear_after_s} sn'den uzun süre görünmedikten sonra geri geldi")
+        if reason is None:
+            return
+
+        severity = max_severity([s for s in (alert["severity"], severity) if s])
+        repository.reopen_alert(conn, int(alert["id"]), reason, ts,
+                                severity=severity, security_types=types_now)
+        reasons = json.loads(alert["reasons"])
+        if reason not in reasons:
+            reasons.append(reason)
+        out.alerts.append(Alert(
+            id=int(alert["id"]), trusted_network_id=int(row["id"]), user_id=int(row["user_id"]),
+            ssid=profile.ssid, bssid=bssid, severity=severity, reasons=reasons,
+            first_seen_at=alert["first_seen_at"], alerted_at=alert["alerted_at"], reopened=True,
+        ))
 
     # ------------------------------------------------------------------ untrusted
 
