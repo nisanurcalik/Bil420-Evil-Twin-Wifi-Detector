@@ -1,7 +1,8 @@
-"""Alarm endpoint'leri: list / ack / false-positive / trust-bssid (README §3.2, §5.2)."""
+"""Alarm endpoint'leri: list / ack / false-positive / trust-bssid / trust-oui (README §3.2, §5.2)."""
 
 from __future__ import annotations
 
+import json
 import sqlite3
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -9,6 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from app.api import get_db
 from app.auth import CurrentUser, get_current_user
 from app.db import repository
+from app.detection.profile import oui_of
 
 router = APIRouter(prefix="/api/alerts", tags=["alerts"])
 
@@ -69,3 +71,43 @@ def trust_bssid(
     )
     repository.set_alert_status(conn, alert_id, "false_positive")
     return repository.alert_to_dict(repository.get_alert(conn, alert_id))
+
+
+def only_unknown_oui(reasons: list[str]) -> bool:
+    return bool(reasons) and all(r.startswith("unknown_oui") for r in reasons)
+
+
+@router.post("/{alert_id}/trust-oui")
+def trust_oui(
+    alert_id: int,
+    conn: sqlite3.Connection = Depends(get_db),
+    user: CurrentUser = Depends(get_current_user),
+) -> dict:
+    """BSSID'nin üreticisini (OUI) profile ekler (README §3.1).
+
+    Profil "güven" anındaki tek taramadan çıkarıldığı için o an görünmeyen
+    meşru bir üretici eksik kalabilir; sonra görülen gerçek AP `unknown_oui`
+    alarmı verir. Yalnızca TEK sebebi `unknown_oui` olan alarmlarda izin
+    verilir: güvenlik türü düşük ya da LAA ise üreticiye güvenmek bir sahte
+    AP'yi aklayabilir. Aynı ağda aynı OUI'den yalnızca bu sebeple açık olan
+    diğer alarmlar da kapatılır ve BSSID'leri güvenilir olur.
+    """
+    row = _owned(conn, alert_id, user)
+    if not only_unknown_oui(json.loads(row["reasons"])):
+        raise HTTPException(
+            status_code=409,
+            detail="Üreticiye yalnızca tek sebebi unknown_oui olan alarmlarda güvenilebilir",
+        )
+    tid = int(row["trusted_network_id"])
+    oui = oui_of(row["bssid"])
+    ts = repository.now_iso()
+    repository.add_trusted_oui(conn, tid, oui)
+    resolved = []
+    for a in repository.latest_alerts_by_bssid(conn, tid).values():
+        if (a["status"] == "open" or a["id"] == alert_id) and oui_of(a["bssid"]) == oui \
+                and only_unknown_oui(json.loads(a["reasons"])):
+            repository.add_known_bssid(conn, tid, a["bssid"], "user_trusted", ts)
+            repository.set_alert_status(conn, int(a["id"]), "false_positive")
+            resolved.append(int(a["id"]))
+    conn.commit()
+    return {"oui": oui, "resolved_alert_ids": sorted(resolved)}

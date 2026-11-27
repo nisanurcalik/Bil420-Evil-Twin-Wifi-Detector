@@ -193,6 +193,38 @@ def test_known_bssid_clone_shows_as_alert_in_networks(env):
     assert st["state"] == "known"
 
 
+def test_trust_oui_resolves_unknown_oui_false_alarms(env):
+    # Saha bulgusu (27.11.2026): profil güven anında 5c:b1:2e'yi görmedi → uzak gerçek AP HIGH.
+    client, conn = env
+    h = login(client)
+    scan(conn, CAMPUS)
+    tid = client.post("/api/trusted", json={"ssid": "CAMPUS"}, headers=h).json()["id"]
+    engine = DetectionEngine(confirm_n=1)
+    real1 = o("CAMPUS", "5c:b1:2e:9a:18:6f", "WPA2-Enterprise")
+    real2 = o("CAMPUS", "5c:b1:2e:9a:18:70", "WPA2-Enterprise")
+    fake = o("CAMPUS", "5c:b1:2e:00:00:01", "OPEN")          # aynı OUI ama düşürülmüş
+    res = scan(conn, CAMPUS + [real1, real2, fake], engine)
+    ids = {a.bssid: a.id for a in res.alerts}
+    assert {a.bssid: a.severity for a in res.alerts} == {
+        real1.bssid: "HIGH", real2.bssid: "HIGH", fake.bssid: "CRITICAL"}
+
+    # Sebebi yalnızca unknown_oui olmayan alarmda üreticiye güvenilemez.
+    assert client.post(f"/api/alerts/{ids[fake.bssid]}/trust-oui", headers=h).status_code == 409
+
+    r = client.post(f"/api/alerts/{ids[real1.bssid]}/trust-oui", headers=h)
+    assert r.status_code == 200
+    assert r.json() == {"oui": "5c:b1:2e",
+                        "resolved_alert_ids": sorted([ids[real1.bssid], ids[real2.bssid]])}
+    t = client.get("/api/trusted", headers=h).json()["trusted"][0]
+    assert "5c:b1:2e" in t["ouis"]
+    open_alerts = client.get("/api/alerts", headers=h).json()["alerts"]
+    assert [a["bssid"] for a in open_alerts] == [fake.bssid]   # sahte AP açık kalır
+
+    # Aynı üreticiden yeni gerçek AP artık alarm üretmez, öğrenilir.
+    res = scan(conn, CAMPUS + [o("CAMPUS", "5c:b1:2e:11:11:11", "WPA2-Enterprise")], engine)
+    assert res.alerts == [] and res.auto_learned == [(tid, "5c:b1:2e:11:11:11")]
+
+
 def test_untrusted_warnings_api(env):
     client, conn = env
     h = login(client)

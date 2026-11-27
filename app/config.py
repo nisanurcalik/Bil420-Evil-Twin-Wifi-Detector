@@ -22,6 +22,8 @@ class Settings(BaseSettings):
     confirm_n: int = 2
     scan_timeout: int = 5
     bssid_expire: int = 300
+    # Onaylanmış alarmın BSSID'si bu kadar görünmeyip geri gelirse alarm yeniden açılır
+    alert_reappear_s: int = 300
 
     # Auth — README §5.1
     jwt_secret: str = "change-me-in-production"

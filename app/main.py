@@ -79,7 +79,8 @@ async def _scanner_loop(app: FastAPI) -> None:
     """Her SCAN_INTERVAL_T saniyede bir tarama yapar, engine'e ve DB'ye işler."""
     settings = get_settings()
     scanner = build_scanner(settings)
-    engine = DetectionEngine(confirm_n=settings.confirm_n)
+    engine = DetectionEngine(confirm_n=settings.confirm_n,
+                             reappear_after_s=settings.alert_reappear_s)
     scanner_state["backend"] = scanner.name
     conn = get_connection(settings.db_path)
     last_purge = 0.0

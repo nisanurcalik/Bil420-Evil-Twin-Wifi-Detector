@@ -291,6 +291,15 @@ def load_profiles(conn: sqlite3.Connection) -> list[tuple[sqlite3.Row, TrustedPr
     return out
 
 
+def add_trusted_oui(conn: sqlite3.Connection, trusted_id: int, oui: str) -> None:
+    """Profilin OUI kümesine bir üretici ekler (README §3.1, alarmdan "üreticiye güven")."""
+    row = get_trusted(conn, trusted_id)
+    ouis = set(json.loads(row["ouis"])) | {oui.lower()}
+    conn.execute(
+        "UPDATE trusted_networks SET ouis = ? WHERE id = ?", (json.dumps(sorted(ouis)), trusted_id)
+    )
+
+
 def profile_of(conn: sqlite3.Connection, row: sqlite3.Row) -> TrustedProfile:
     bssids = {r["bssid"] for r in known_bssids(conn, row["id"])}
     return _profile_from_row(row, bssids)
@@ -382,12 +391,14 @@ def delete_pending(conn: sqlite3.Connection, trusted_id: int, bssid: str) -> Non
 ALERT_STATUSES = ("open", "acked", "false_positive")
 
 
-def alert_bssids(conn: sqlite3.Connection, trusted_id: int) -> set[str]:
-    """Bu trusted ağ için daha önce alarm üretilmiş BSSID'ler (dedup, README §3.2)."""
+def latest_alerts_by_bssid(conn: sqlite3.Connection, trusted_id: int) -> dict[str, sqlite3.Row]:
+    """Bu trusted ağ için alarm üretilmiş her BSSID'nin en son alarmı (dedup, README §3.2)."""
     rows = conn.execute(
-        "SELECT DISTINCT bssid FROM alerts WHERE trusted_network_id = ?", (trusted_id,)
+        "SELECT * FROM alerts WHERE id IN (SELECT MAX(id) FROM alerts "
+        "WHERE trusted_network_id = ? GROUP BY bssid)",
+        (trusted_id,),
     ).fetchall()
-    return {r["bssid"] for r in rows}
+    return {r["bssid"]: r for r in rows}
 
 
 def insert_alert(
@@ -400,12 +411,14 @@ def insert_alert(
     first_seen_at: str,
     alerted_at: str,
     status: str = "open",
+    security_types: set[str] | None = None,
 ) -> int:
     cur = conn.execute(
         "INSERT INTO alerts (trusted_network_id, ssid, bssid, severity, reasons, "
-        "first_seen_at, alerted_at, status, last_seen) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "first_seen_at, alerted_at, status, last_seen, security_types) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (trusted_id, ssid, bssid, severity, json.dumps(reasons), first_seen_at,
-         alerted_at, status, alerted_at),
+         alerted_at, status, alerted_at, json.dumps(sorted(security_types or ()))),
     )
     return int(cur.lastrowid)
 
@@ -429,6 +442,7 @@ def alert_to_dict(row: sqlite3.Row) -> dict:
         "alerted_at": row["alerted_at"],
         "status": row["status"],
         "last_seen": row["last_seen"],
+        "security_types": json.loads(row["security_types"] or "[]"),
     }
 
 
@@ -467,18 +481,33 @@ def latest_alert_for_bssid(
     ).fetchone()
 
 
-def reopen_alert(conn: sqlite3.Connection, alert_id: int, reason: str, ts: str) -> None:
+def reopen_alert(
+    conn: sqlite3.Connection,
+    alert_id: int,
+    reason: str,
+    ts: str,
+    severity: str | None = None,
+    security_types: set[str] | None = None,
+) -> None:
     """Kapalı bir alarmı tekrar `open` yapar; sebebi (yoksa) ekler.
 
-    `alerted_at` değişmez — evaluation latency'si ilk tespit anına göre ölçülür.
+    `severity` / `security_types` verilirse güncellenir (alarm sonrası görülen
+    güvenlik türleri kayda eklenir). `alerted_at` değişmez — evaluation
+    latency'si ilk tespit anına göre ölçülür.
     """
-    row = conn.execute("SELECT reasons FROM alerts WHERE id = ?", (alert_id,)).fetchone()
+    row = conn.execute(
+        "SELECT reasons, severity, security_types FROM alerts WHERE id = ?", (alert_id,)
+    ).fetchone()
     reasons = json.loads(row["reasons"]) if row else []
     if reason not in reasons:
         reasons.append(reason)
+    types = set(json.loads(row["security_types"] or "[]")) if row else set()
+    types |= security_types or set()
     conn.execute(
-        "UPDATE alerts SET status = 'open', reasons = ?, last_seen = ? WHERE id = ?",
-        (json.dumps(reasons), ts, alert_id),
+        "UPDATE alerts SET status = 'open', reasons = ?, last_seen = ?, severity = ?, "
+        "security_types = ? WHERE id = ?",
+        (json.dumps(reasons), ts, severity or (row["severity"] if row else None),
+         json.dumps(sorted(types)), alert_id),
     )
 
 

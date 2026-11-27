@@ -79,7 +79,8 @@ CREATE TABLE IF NOT EXISTS alerts (
     alerted_at          TEXT NOT NULL DEFAULT (datetime('now')),
     status              TEXT NOT NULL DEFAULT 'open'
                         CHECK (status IN ('open','acked','false_positive')),
-    last_seen           TEXT
+    last_seen           TEXT,
+    security_types      TEXT NOT NULL DEFAULT '[]'   -- JSON: alarmlı BSSID'nin görüldüğü türler
 );
 
 -- Güvenilmeyen SSID'ler için şüphe uyarıları (README §3.4). Profil gerektirmez,
@@ -123,6 +124,7 @@ CREATE INDEX IF NOT EXISTS idx_scans_completed ON scans(completed_at);
 # Eski DB dosyalarına sonradan eklenen kolonlar: (tablo, kolon, tanım)
 _MIGRATIONS = [
     ("trusted_networks", "bands", "TEXT NOT NULL DEFAULT '[]'"),
+    ("alerts", "security_types", "TEXT NOT NULL DEFAULT '[]'"),
 ]
 
 
