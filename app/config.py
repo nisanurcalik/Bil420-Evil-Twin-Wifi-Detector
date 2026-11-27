@@ -18,7 +18,7 @@ class Settings(BaseSettings):
     scanner_backend: str = "mock"
 
     # Scan / detection timing (saniye) — README §3.3
-    scan_interval_t: int = 10
+    scan_interval_t: int = 5    # saha ölçümü ve demo aynı ayarla (README §3.5)
     confirm_n: int = 2
     scan_timeout: int = 5
     bssid_expire: int = 300

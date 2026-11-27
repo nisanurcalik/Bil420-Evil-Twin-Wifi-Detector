@@ -135,8 +135,8 @@ Kullanıcı bir ağa güvenmediyse (ör. ilk kez gidilen bir kafe, havalimanı) 
 ### 3.5 Parametreler (config / env)
 | Parametre | Başlangıç değeri | Not |
 |---|---|---|
-| `SCAN_INTERVAL_T` | 10 sn | Evaluation'da 5/10/20 denenecek |
-| `CONFIRM_N` | 2 | 1/2/3 denenecek → latency vs. false alarm trade-off |
+| `SCAN_INTERVAL_T` | 5 sn | Saha ölçümü ve demo aynı ayarla (27 Kas'taki ilk saha testi 10 ile yapıldı). Bekleme taramadan sonra başlar; gerçek tarama ~3–4 sn sürdüğünden fiili aralık ≈ T + tarama süresi |
+| `CONFIRM_N` | 2 | Gecikme ile yanlış alarm arasındaki denge; diğer değerler teorik olarak karşılaştırılır (§3.5) |
 | `SCAN_TIMEOUT` | 5 sn | scan_complete bekleme |
 | `BSSID_EXPIRE` | 5 dk | Görünmeyen BSSID'leri "aktif" listeden düşür |
 | `ALERT_REAPPEAR_S` | 5 dk | Onaylanmış alarmın BSSID'si bu süre görünmeyip geri gelirse alarm yeniden açılır (§3.2) |
@@ -260,15 +260,21 @@ Testler kampüste, güvenilen ağ olarak **TOBB-ETU** ile yapılır. Gerçek tar
 - Telefonlar hotspot'ta rastgele (LAA) MAC kullanır. Hotspot'u kapatıp açınca MAC değişirse her deneme yeni bir sahte AP olur; değişmezse denemeler arasında eski alarm kaydı temizlenir (`run_trial.py`).
 
 ### 7.2 Testler
-| ID | Saldırı türü | Nasıl | Beklenen | Tekrar |
+Kapsam bilinçli olarak dar tutulur: sahada yalnızca raporun ana sonuçlarını veren testler yapılır, geri kalanı birim testi ve mock senaryoyla gösterilir (raporda "simülasyonla test edildi" diye açıkça belirtilir).
+
+| ID | Saldırı türü | Nasıl | Beklenen | Kapsam |
 |---|---|---|---|---|
-| T1 | Güvenlik düşürme: **şifresiz** klon | Android, güvenlik "Açık" | `CRITICAL` (downgrade + OUI + LAA) | ≥ 10 |
-| T2 | Güvenlik düşürme: **şifreli** klon (Enterprise → Personal) | Android ya da iPhone, WPA2/WPA3-Personal | `CRITICAL` (downgrade + OUI + LAA) | ≥ 10 |
-| T3 | **BSSID kopyalama** (§3.3) | Telefonlar MAC adresini değiştiremediği için birim testi ve mock senaryo; raporda "simülasyonla test edildi" diye açıkça belirtilir | `CRITICAL` / `HIGH` | test paketi |
-| T4 | **Yanlış alarm**: meşru dolaşma, sabit kayıt | Hotspot yok; kampüste yürüyüş + sabit oturma | Alarm/uyarı yok, `auto_learned` artar | ≥ 1 saat |
-| T5 | **Dedup**: aynı sahte AP'nin kapanıp açılması | Hotspot'u kapat/aç, uzaklaş/yaklaş (aynı MAC, aynı güvenlik) | Yeni alarm yok; açık alarm aynı kalır (onaylanmışsa ancak `ALERT_REAPPEAR_S`'den uzun kesintide yeniden açılır) | ≥ 3 |
-| T6 | **Ayar duyarlılığı** | T1'i `SCAN_INTERVAL_T` ∈ {5, 10, 20} × `CONFIRM_N` ∈ {1, 2, 3} ile tekrarla | Latency vs. false-alarm tablosu | her kombinasyonda ≥ 3 |
-| T7 (ops.) | Güvenilmeyen ağ uyarısı (§3.4) | Güvenilmeyen bir Enterprise ağın (ör. eduroam) adıyla şifresiz hotspot | `open_and_encrypted` uyarısı | ≥ 3 |
+| T1 | Güvenlik düşürme: **şifresiz** klon | Android, güvenlik "Açık" | `CRITICAL` (downgrade + OUI + LAA) | **Saha, 10 deneme** |
+| T2 | Güvenlik düşürme: **şifreli** klon (Enterprise → Personal) | Android ya da iPhone, WPA2/WPA3-Personal | `CRITICAL` (downgrade + OUI + LAA) | **Saha, 5 deneme** |
+| T3 | **BSSID kopyalama** (§3.3) | Telefonlar MAC adresini değiştiremez | `CRITICAL` / `HIGH` | Birim testi + mock |
+| T4 | **Yanlış alarm** | Hotspot yok; kampüste sabit oturma, aynı anda survey oturumu | Alarm/uyarı yok, `auto_learned` artar | **Saha, 1 saat** |
+| T5 | **Dedup ve yeniden açma** (§3.2) | Aynı sahte AP'nin kapanıp açılması, aynı MAC ile güvenlik değişimi | Yeni alarm yok; kapatılmış alarm güvenlik değişince / uzun kesintiden sonra yeniden açılır | Birim testi + mock |
+| T6 | **Ayar duyarlılığı** | Ayrı deneme yok: saha T1 (`SCAN_INTERVAL_T`=5) sonuçları, 27 Kas ilk saha testi (`SCAN_INTERVAL_T`=10) ve diğer kombinasyonlar için teorik değerle (§3.5) karşılaştırılır | Gecikme ölçüm–teori karşılaştırması | Saha T1 + 27 Kas gözlemi + teori |
+| T7 | Güvenilmeyen ağ uyarısı (§3.4) | Güvenilmeyen bir Enterprise ağın adıyla şifresiz AP | `open_and_encrypted` uyarısı | Birim testi + mock |
+
+**Saha oturumu** (tek seferde, ~2 saat, kampüste): temiz veritabanı ve tek hesapla başla, hotspot kapalıyken TOBB-ETU'ya güven → T1 ×10 → T2 ×5 → T4: `start T4` + survey oturumu, 1 saat hotspot kapalı → `end`.
+
+**İlk saha testi (27 Kas):** T1 ve T2 birer deneme, ikisi de `CRITICAL`; ilk görülme→alarm 13 sn (`SCAN_INTERVAL_T`=10). Test iki tasarım açığını ortaya çıkardı ve ikisi de düzeltildi: onaylanmış sahte AP aynı MAC ile daha zayıf güvenlikte dönünce sessiz kalınması (§3.2 yeniden açma) ve tek taramadan çıkan profilde meşru bir üreticinin eksik kalması (§3.1 "Üreticiye güven").
 
 ### 7.3 Metrikler
 - **Detection rate** = yakalanan sahte AP / açılan sahte AP (T1, T2)
@@ -278,7 +284,7 @@ Testler kampüste, güvenilen ağ olarak **TOBB-ETU** ile yapılır. Gerçek tar
   - İlk görülme→alarm, teorik değer ≈ `(CONFIRM_N − 1) × SCAN_INTERVAL_T` (+ tarama süresi) ile karşılaştırılır (§3.5)
 - **False alarms per hour** (T4 süresince, alarm + uyarı ayrı ayrı)
 - **Auto-learn sayısı** (T4), ortalama scan süresi, başarısız scan oranı
-- `SCAN_INTERVAL_T` × `CONFIRM_N` kombinasyonları için latency vs. false-alarm tablosu (T6)
+- T6: ölçülen ayarın (`SCAN_INTERVAL_T` = 5) gecikmesi; 27 Kas'taki `SCAN_INTERVAL_T` = 10 gözlemi ve diğer kombinasyonlar için teorik değerle birlikte
 - (Opsiyonel) Aynı test `netsh` backend ile koşularak cache'in latency'ye etkisi gösterilebilir
 
 ### 7.4 Araçlar (ürünün dışında)
@@ -290,13 +296,13 @@ Testler kampüste, güvenilen ağ olarak **TOBB-ETU** ile yapılır. Gerçek tar
 ```powershell
 .venv\Scripts\python.exe -m scripts.run_trial start T1     # T2, T4, T6 …; --ssid varsayılan TOBB-ETU
 .venv\Scripts\python.exe -m scripts.run_trial attempt      # Enter: sahte AP açıldı → alarm canlı beklenir → Enter: kapandı
-#   … attempt'i ≥ 10 kez tekrarla
+#   … attempt'i tekrarla (T1: 10, T2: 5)
 .venv\Scripts\python.exe -m scripts.run_trial end
 .venv\Scripts\python.exe -m scripts.run_trial status
 .venv\Scripts\python.exe -m scripts.eval_report --out eval_out
 ```
 
-T4: `start T4` → hotspot olmadan ≥ 1 saat dolaş/otur → `end`. T6: sunucuyu `SCAN_INTERVAL_T` / `CONFIRM_N` ile yeniden başlat, her kombinasyon için ayrı `start T6` oturumu.
+T4: `start T4` → hotspot olmadan 1 saat otur → `end`. T6 ayrı oturum gerektirmez (§7.2).
 - `scripts/capture_fixture.py` (opsiyonel) — gerçek tarama çıktısını anonimleştirip test fixture olarak kaydeder
 
 ---
@@ -350,20 +356,28 @@ evil-twin-detector/
 | 5 | Dashboard (canlı liste, alarmlar, trusted yönetimi, CSP, XSS testi) | 16 Kas | ✓ |
 | 6 | Survey modülü (oturum, aggregation, CSV, dashboard paneli) | 24 Kas | ✓ kod; kampüs taraması yapılacak |
 | 6b | Plan revizyonu: BSSID kopyalama kuralı (§3.3), güvenilmeyen SSID uyarıları (§3.4), testlerin saldırı türlerine göre yeniden tanımlanması (§7) | 26 Kas | ✓ |
-| 7 | Evaluation araçları (`run_trial.py`, `eval_report.py`) + T1–T6 denemeleri | 29 Kas | ✓ araçlar; denemeler yapılacak |
-| 8 | Demo provası, rapor (8–10 sayfa) | Demo 1/3 Ara, rapor 5 Ara | |
+| 7 | Evaluation araçları (`run_trial.py`, `eval_report.py`) + saha oturumu (T1 ×10, T2 ×5, T4 1 saat) | 29 Kas | ✓ araçlar; saha oturumu yapılacak |
+| 8 | Demo (prova demo sabahı), rapor (8–10 sayfa) | Demo 3 Ara, rapor 5 Ara | |
 
-### 9.1 Demo planı (4 dk gösterim + 1 dk soru)
-**Önceden hazır:** Uygulama `wlanapi` ile çalışıyor; TOBB-ETU sakin bir anda (yakında sahte AP yokken) güvenilen ağ olarak eklenmiş; survey'de birkaç kampüs oturumu kayıtlı; önceki denemelerin alarmları temizlenmiş. Demo ayarı: `SCAN_INTERVAL_T=5`, `CONFIRM_N=2` → alarm ≈ 10–20 sn.
+### 9.1 Demo planı (3 Aralık, 4 dk gösterim + 1 dk soru)
+Demoda tek bir ana canlı test yapılır (T1), süre kalırsa kısa bir ikinci test. Ayar: varsayılanlar (`SCAN_INTERVAL_T`=5, `CONFIRM_N`=2), ek ayar gerekmez; sahada ölçülen sistemle demodaki aynıdır. Beklenen: hotspot açıldıktan ~25–35 sn sonra `CRITICAL`. Sistemin kendi payı ≈ (`CONFIRM_N` − 1) × T + tarama süresi ≈ 8–9 sn; kalanı telefonun hotspot'u yayına alması (ilk saha testinde ~27 sn).
+
+**Demo sabahı hazırlık** (demo salonunda, ~15 dk):
+1. Temiz veritabanı, tek hesap. Hotspot kapalıyken TOBB-ETU'ya güven.
+2. ~5 dk bekle; `unknown_oui` (HIGH) yanlış alarmı çıkarsa "Üreticiye güven" de (demo sırasında beklenmedik alarm olmasın).
+3. Prova: hotspot'u bir kez aç, `CRITICAL`'ın geldiğini gör, kapat.
+4. `run_trial clear --ssid TOBB-ETU`: telefon aynı rastgele MAC'i kullanır; provadan kalan alarm demoda yeni alarmı engeller.
+5. Hotspot kapalı ve hazır (ad `TOBB-ETU`, güvenlik Açık, 2.4 GHz, mobil veri kapalı); dashboard açık, Ctrl+F5 ile yenilenmiş.
 
 | Süre | İçerik |
 |---|---|
-| 0:00–0:45 | Problem: Evil Twin nedir, neden tehlikeli (MITM, kimlik bilgisi çalma); sistemin yaklaşımı (pasif tarama + profil) |
-| 0:45–1:30 | Dashboard turu: aktif ağlar, TOBB-ETU profili (WPA3-Enterprise, 3 OUI, kardeş SSID'ler), survey grafikleri |
-| 1:30–3:00 | Canlı saldırı: Android'de şifresiz `TOBB-ETU` hotspot'u aç → beklerken kuralları anlat → `CRITICAL` bildirimi |
-| 3:00–4:00 | Alarmın sebepleri (downgrade + OUI + LAA), BSSID kopyalama ve güvenilmeyen ağ kuralları, sınırlamalar |
+| 0:00–0:40 | Problem: Evil Twin nedir, neden tehlikeli (MITM, kimlik bilgisi çalma); yaklaşım: pasif tarama + güvenilen ağ profili |
+| 0:40–1:20 | Dashboard turu: aktif ağlar, TOBB-ETU profili (WPA3-Enterprise, OUI'ler, kardeş SSID'ler) |
+| 1:20–2:40 | **Ana test (T1):** şifresiz `TOBB-ETU` hotspot'unu aç → beklerken kuralları anlat (profil, `CONFIRM_N` onayı) → `CRITICAL` bildirimi; üç sebep: güvenlik düşürme, bilinmeyen üretici, rastgele MAC |
+| 2:40–3:30 | **İkinci test (süre kalırsa):** alarmı onayla → aynı hotspot'u WPA2 ile yeniden aç → "alarm yeniden açıldı". Hikâye: ilk saha testinde onaylanmış sahte AP aynı MAC ile geri dönünce sistem sessiz kalıyordu; gerçek ortamda bulduk ve düzelttik. Süre yoksa bu bir cümleyle anlatılır. |
+| 3:30–4:00 | Saha sonuçları (tespit oranı, gecikme, yanlış alarm/saat) ve sınırlamalar |
 
-**Yedek:** Android yoksa iPhone ile şifreli `TOBB-ETU` (yine `CRITICAL`). Canlı tarama çalışmazsa `SCANNER_BACKEND=mock` ile aynı akış ya da önceden çekilmiş kısa video.
+**Yedek:** Android yoksa iPhone ile şifreli `TOBB-ETU` (yine `CRITICAL`). Hotspot listede görünmüyorsa: ad birebir `TOBB-ETU` mu, bant 2.4 GHz mi. Canlı tarama çalışmazsa `SCANNER_BACKEND=mock` ile aynı akış ya da önceden çekilmiş kısa video.
 
 ---
 
