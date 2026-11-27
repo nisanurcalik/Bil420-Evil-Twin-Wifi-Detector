@@ -94,6 +94,10 @@ def test_security_headers(env):
     assert "default-src 'self'" in csp and "script-src 'self'" in csp
     assert "unsafe-inline" not in csp
     assert r.headers["x-content-type-options"] == "nosniff"
+    # Güncellemeden sonra eski dashboard kodu önbellekten çalışmasın.
+    assert r.headers["cache-control"] == "no-cache"
+    assert client.get("/static/app.js").headers["cache-control"] == "no-cache"
+    assert "cache-control" not in client.get("/api/health").headers
 
 
 def test_full_detection_flow(env):

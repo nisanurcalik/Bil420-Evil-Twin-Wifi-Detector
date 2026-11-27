@@ -106,11 +106,25 @@ CREATE TABLE IF NOT EXISTS survey_sessions (
     ended_at    TEXT
 );
 
+-- Evaluation denemeleri (README §7). Yalnızca scripts/run_trial.py yazar.
+-- Bir deneme oturumu = start … end; arasında birden fazla attack_on/attack_off çifti.
 CREATE TABLE IF NOT EXISTS trial_events (
-    id        INTEGER PRIMARY KEY AUTOINCREMENT,
-    scenario  TEXT NOT NULL,
-    event     TEXT NOT NULL CHECK (event IN ('start','hotspot_on','hotspot_off','end')),
-    at        TEXT NOT NULL DEFAULT (datetime('now'))
+    id               INTEGER PRIMARY KEY AUTOINCREMENT,
+    trial_id         INTEGER,           -- oturumun start olayının id'si
+    scenario         TEXT NOT NULL,     -- T1, T2, T4, T6 …
+    ssid             TEXT NOT NULL,     -- saldırılan güvenilen SSID
+    event            TEXT NOT NULL CHECK (event IN ('start','attack_on','attack_off','end')),
+    at               TEXT NOT NULL,
+    scan_interval_t  INTEGER,
+    confirm_n        INTEGER,
+    detail           TEXT               -- JSON: attack_off'ta yakalanan alarmın kopyası, not
+);
+
+-- Çalışan sunucunun gerçek ayarları (lifespan'da yazılır); evaluation araçları okur.
+CREATE TABLE IF NOT EXISTS runtime_config (
+    key         TEXT PRIMARY KEY,
+    value       TEXT NOT NULL,
+    updated_at  TEXT NOT NULL
 );
 
 CREATE INDEX IF NOT EXISTS idx_observations_scan ON observations(scan_id);
@@ -119,6 +133,7 @@ CREATE INDEX IF NOT EXISTS idx_alerts_status ON alerts(status);
 CREATE INDEX IF NOT EXISTS idx_alerts_net_bssid ON alerts(trusted_network_id, bssid);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_known_net_bssid ON known_bssids(trusted_network_id, bssid);
 CREATE INDEX IF NOT EXISTS idx_scans_completed ON scans(completed_at);
+CREATE INDEX IF NOT EXISTS idx_trial_events_trial ON trial_events(trial_id);
 """
 
 # Eski DB dosyalarına sonradan eklenen kolonlar: (tablo, kolon, tanım)
@@ -129,6 +144,17 @@ _MIGRATIONS = [
 
 
 def _migrate(conn: sqlite3.Connection) -> None:
+    # Faz 7: trial_events'in eski biçimi (hotspot_on/off, trial_id yok). Eski tabloya
+    # hiç yazılmadı (API stub'ı 501 dönüyordu); boşsa silinip yenisi kurulur,
+    # değilse kenara alınır.
+    old = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type='table' AND name='trial_events'"
+    ).fetchone()
+    if old and "hotspot_on" in old[0]:
+        if conn.execute("SELECT COUNT(*) FROM trial_events").fetchone()[0] == 0:
+            conn.execute("DROP TABLE trial_events")
+        else:
+            conn.execute("ALTER TABLE trial_events RENAME TO trial_events_legacy")
     for table, column, ddl in _MIGRATIONS:
         cols = {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
         if column not in cols:

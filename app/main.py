@@ -21,7 +21,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from app import __version__
-from app.api import alerts, auth, metrics, networks, survey, trials, trusted, warnings, ws
+from app.api import alerts, auth, metrics, networks, survey, trusted, warnings, ws
 from app.api.events import hub
 from app.auth.security import ALLOWED_ALG
 from app.config import get_settings
@@ -124,6 +124,17 @@ async def lifespan(app: FastAPI):
     if settings.jwt_secret in _DEFAULT_SECRETS or len(settings.jwt_secret) < 8:
         log.warning("JWT_SECRET varsayılan/zayıf — .env'de güçlü bir değer verin")
     init_db(settings.db_path)
+    conn = get_connection(settings.db_path)
+    try:
+        # Evaluation araçları (scripts/run_trial.py) T6 için gerçek değerleri buradan okur.
+        repository.set_runtime_config(conn, {
+            "scan_interval_t": settings.scan_interval_t,
+            "confirm_n": settings.confirm_n,
+            "scanner_backend": settings.scanner_backend,
+            "started_at": repository.now_iso(),
+        })
+    finally:
+        conn.close()
     task = asyncio.create_task(_scanner_loop(app))
     try:
         yield
@@ -146,6 +157,10 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["Referrer-Policy"] = "no-referrer"
+        # Dashboard dosyaları her açılışta yeniden doğrulansın: güncellemeden sonra
+        # tarayıcı eski app.js'i önbellekten çalıştırmasın (ETag ile 304 döner).
+        if request.url.path == "/" or request.url.path.startswith("/static/"):
+            response.headers["Cache-Control"] = "no-cache"
         return response
 
 
@@ -160,7 +175,6 @@ app.include_router(alerts.router)
 app.include_router(warnings.router)
 app.include_router(survey.router)
 app.include_router(metrics.router)
-app.include_router(trials.router)
 app.include_router(ws.router)
 
 
