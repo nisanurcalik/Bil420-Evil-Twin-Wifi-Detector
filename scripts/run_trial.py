@@ -102,8 +102,48 @@ def cmd_off(conn, args) -> None:
         print("  (alarm kaydı ölçüm kopyalandıktan sonra silindi)")
 
 
+GONE_SCANS = 3  # AP bu kadar ardışık taramada görünmezse "kapandı" sayılır
+GONE_TIMEOUT_S = 180
+
+
+def wait_gone_and_clear(conn, ssid: str, bssids: list[str]) -> bool:
+    """AP'ler GONE_SCANS taramadır görünmeyene kadar bekler, sonra alarm kayıtlarını siler.
+
+    Erken silinirse Windows önbelleğindeki kapanmış AP yeniden alarm açar ve
+    sonraki deneme dedup yüzünden geçersiz olur.
+    """
+    if not bssids:
+        return True
+    print(f"Sahte AP'nin tarama listesinden düşmesi bekleniyor ({GONE_SCANS} tarama)… "
+          "(Ctrl+C: vazgeç)")
+    deadline = time.monotonic() + GONE_TIMEOUT_S
+    try:
+        while time.monotonic() < deadline:
+            counts = {b: trial_db.scans_without(conn, b) for b in bssids}
+            if all(c >= GONE_SCANS for c in counts.values()):
+                print()
+                for b in bssids:
+                    trial_db.clear_bssid(conn, ssid, b)
+                print(f"  temizlendi: {bssids} — sonraki deneme için hazır.")
+                return True
+            print(f"\r  görünmediği tarama: {min(counts.values())}/{GONE_SCANS}", end="",
+                  flush=True)
+            time.sleep(1)
+    except KeyboardInterrupt:
+        pass
+    print()
+    print(f"UYARI: {bssids} hâlâ görünüyor; sahte AP gerçekten kapalı mı? "
+          "Kapatıp `attempt`'i yeniden çalıştırın (başta yine beklenir).")
+    return False
+
+
 def cmd_attempt(conn, args) -> None:
     trial = trial_db.require_active(conn)
+    lingering = trial_db.lingering_bssids(conn, trial["ssid"])
+    if lingering:
+        print(f"Önceki denemeden kalan alarm kaydı: {lingering}")
+        if not wait_gone_and_clear(conn, trial["ssid"], lingering):
+            return
     n = sum(1 for e in trial_db.trial_events(conn, trial["id"]) if e["event"] == "attack_on")
     print(f"Oturum #{trial['id']} {trial['scenario']} — deneme {n + 1}. "
           f"Sahte AP kapalı olmalı.")
@@ -131,8 +171,10 @@ def cmd_attempt(conn, args) -> None:
     else:
         print(f"{args.timeout} sn içinde alarm gelmedi.")
     input("Sahte AP'yi KAPATIN, sonra Enter'a basın… ")
-    snap = trial_db.attack_off(conn, clear=not args.keep)
+    snap = trial_db.attack_off(conn, clear=False)
     print("attack_off —", fmt_snap(snap, on_at))
+    if not args.keep:
+        wait_gone_and_clear(conn, trial["ssid"], trial_db.lingering_bssids(conn, trial["ssid"]))
 
 
 def cmd_clear(conn, args) -> None:

@@ -210,6 +210,30 @@ def clear_alerts(conn: sqlite3.Connection, ssid: str, bssid: str | None = None) 
     return targets
 
 
+def scans_without(conn: sqlite3.Connection, bssid: str) -> int:
+    """`bssid`'in en son görüldüğü taramadan sonraki başarılı tarama sayısı.
+
+    Windows kapanan bir AP'yi tarama önbelleğinde bir süre daha gösterir; alarm
+    kaydı ancak AP birkaç taramadır görünmüyorsa güvenle silinebilir.
+    """
+    row = conn.execute("SELECT MAX(scan_id) AS last FROM observations WHERE bssid = ?",
+                       (bssid.lower(),)).fetchone()
+    last = row["last"] if row and row["last"] is not None else 0
+    return int(conn.execute("SELECT COUNT(*) FROM scans WHERE id > ? AND error IS NULL",
+                            (last,)).fetchone()[0])
+
+
+def lingering_bssids(conn: sqlite3.Connection, ssid: str) -> list[str]:
+    """SSID'de CRITICAL alarm kaydı duran BSSID'ler (sonraki denemeyi dedup ile bozar).
+
+    T1/T2 sahte AP'si hep CRITICAL'dır; HIGH olanlar gerçek AP yanlış alarmı
+    olabilir (hep yayında) ve beklenirse deneme hiç başlamaz.
+    """
+    rows = conn.execute("SELECT DISTINCT bssid FROM alerts WHERE ssid = ? AND severity = "
+                        "'CRITICAL'", (ssid,)).fetchall()
+    return sorted(r["bssid"] for r in rows)
+
+
 def clear_bssid(conn: sqlite3.Connection, ssid: str, bssid: str) -> int:
     """Bir sahte AP'nin bu SSID'deki alarm ve pending kayıtlarını siler.
 
