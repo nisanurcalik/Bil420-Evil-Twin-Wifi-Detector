@@ -1,4 +1,4 @@
-"""Deneme kayıtlarından evaluation metriklerini hesaplar (README §7.3).
+"""Deneme kayıtlarından evaluation metriklerini hesaplar.
 
     python -m scripts.eval_report                 # Markdown'ı ekrana yazar
     python -m scripts.eval_report --out eval_out  # + report.md, attempts.csv, windows.csv
@@ -170,7 +170,7 @@ def _f(x: float | None, digits: int = 1) -> str:
 
 
 def theory_s(t: int, n: int) -> int:
-    """İlk görülme → alarm teorik süresi ≈ (CONFIRM_N − 1) × T (+ tarama süresi), README §3.5."""
+    """İlk görülme → alarm teorik süresi ≈ (CONFIRM_N − 1) × T (+ tarama süresi)."""
     return (n - 1) * t
 
 
@@ -297,7 +297,7 @@ def write_csv(path: Path, rows: list) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    p = argparse.ArgumentParser(description="Evaluation rapor üreticisi (README §7.3)")
+    p = argparse.ArgumentParser(description="Evaluation rapor üreticisi")
     p.add_argument("--db", default=None, help="Veritabanı (varsayılan: DB_PATH / evil_twin.db)")
     p.add_argument("--out", help="report.md, attempts.csv ve windows.csv'nin yazılacağı klasör")
     args = p.parse_args(argv)

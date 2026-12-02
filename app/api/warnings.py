@@ -1,4 +1,4 @@
-"""Güvenilmeyen SSID şüphe uyarıları (README §3.4, §5.2).
+"""Güvenilmeyen SSID şüphe uyarıları.
 
 Uyarılar ortam düzeyindedir (bir kullanıcının profiline bağlı değildir); giriş
 yapmış her kullanıcı görür ve kapatabilir.

@@ -1,4 +1,4 @@
-"""DB erişim fonksiyonları (README §4).
+"""DB erişim fonksiyonları.
 
 Tüm zaman damgaları Python tarafında ISO-8601 (UTC, `+00:00`) olarak yazılır;
 SQLite'ın `datetime('now')` varsayılanlarına güvenilmez (biçim farkı).
@@ -44,7 +44,7 @@ def insert_scan(
 ) -> int:
     """Bir ScanResult'ı `scans` + `observations` tablolarına yazar, scan_id döner.
 
-    `survey_session` verilirse gözlemler o oturumla etiketlenir (README §6) ve
+    `survey_session` verilirse gözlemler o oturumla etiketlenir ve
     retention ile silinmez.
     """
     cur = conn.execute(
@@ -97,7 +97,7 @@ def observations_for_scan(conn: sqlite3.Connection, scan_id: int) -> list[sqlite
 
 
 def recent_observations(conn: sqlite3.Connection, expire_sec: int) -> list[sqlite3.Row]:
-    """Son `expire_sec` saniyede görülen her BSSID'nin en güncel gözlemi (README §3.3).
+    """Son `expire_sec` saniyede görülen her BSSID'nin en güncel gözlemi.
 
     BSSID_EXPIRE süresince görünmeyen BSSID'ler aktif listeden düşer.
     """
@@ -145,7 +145,7 @@ def scan_stats(conn: sqlite3.Connection) -> dict:
 
 
 def purge_old_observations(conn: sqlite3.Connection, retention_hours: int = 24) -> int:
-    """Survey session'ı olmayan eski ham gözlemleri siler (README §4 retention)."""
+    """Survey session'ı olmayan eski ham gözlemleri siler."""
     cutoff = (datetime.now(timezone.utc) - timedelta(hours=retention_hours)).isoformat()
     cur = conn.execute(
         "DELETE FROM observations WHERE survey_session IS NULL AND scan_id IN "
@@ -310,7 +310,7 @@ def load_profiles(conn: sqlite3.Connection) -> list[tuple[sqlite3.Row, TrustedPr
 
 
 def add_trusted_oui(conn: sqlite3.Connection, trusted_id: int, oui: str) -> None:
-    """Profilin OUI kümesine bir üretici ekler (README §3.1, alarmdan "üreticiye güven")."""
+    """Profilin OUI kümesine bir üretici ekler."""
     row = get_trusted(conn, trusted_id)
     ouis = set(json.loads(row["ouis"])) | {oui.lower()}
     conn.execute(
@@ -410,7 +410,7 @@ ALERT_STATUSES = ("open", "acked", "false_positive")
 
 
 def latest_alerts_by_bssid(conn: sqlite3.Connection, trusted_id: int) -> dict[str, sqlite3.Row]:
-    """Bu trusted ağ için alarm üretilmiş her BSSID'nin en son alarmı (dedup, README §3.2)."""
+    """Bu trusted ağ için alarm üretilmiş her BSSID'nin en son alarmı (dedup)."""
     rows = conn.execute(
         "SELECT * FROM alerts WHERE id IN (SELECT MAX(id) FROM alerts "
         "WHERE trusted_network_id = ? GROUP BY bssid)",

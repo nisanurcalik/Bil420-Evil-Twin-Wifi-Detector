@@ -1,4 +1,4 @@
-"""REST + WebSocket entegrasyon testleri (README §5)."""
+"""REST + WebSocket entegrasyon testleri."""
 
 from __future__ import annotations
 

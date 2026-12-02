@@ -1,4 +1,4 @@
-"""Gerçek Windows tarama backend'i (ctypes + wlanapi) — README §2.1.
+"""Gerçek Windows tarama backend'i (ctypes + wlanapi).
 
 Akış: WlanOpenHandle → WlanEnumInterfaces → WlanRegisterNotification (ACM) →
 WlanScan → scan_complete/scan_fail bekle (timeout) → WlanGetNetworkBssList →
@@ -26,7 +26,7 @@ WLAN_NOTIFICATION_SOURCE_ACM = 0x00000008
 ERROR_SUCCESS = 0
 ERROR_ACCESS_DENIED = 5
 
-# WLAN_NOTIFICATION_ACM kodları (README §2.1 adım 4)
+# WLAN_NOTIFICATION_ACM kodları
 WLAN_NOTIFICATION_ACM_SCAN_COMPLETE = 7
 WLAN_NOTIFICATION_ACM_SCAN_FAIL = 8
 
@@ -227,7 +227,7 @@ class WlanApiScanner(Scanner):
 
         self._guid = self._select_interface(interface_guid)
 
-        # ACM notification'larına bir kere abone ol (README §2.1 adım 2)
+        # ACM notification'larına bir kere abone ol
         self._callback = WLAN_NOTIFICATION_CALLBACK(self._on_notification)
         ret = self._dll.WlanRegisterNotification(
             self._handle, WLAN_NOTIFICATION_SOURCE_ACM, False,
@@ -256,7 +256,7 @@ class WlanApiScanner(Scanner):
             if info.dwNumberOfItems == 0:
                 raise RuntimeError("Wi-Fi interface bulunamadı")
             base = ctypes.addressof(info) + type(info).InterfaceInfo.offset
-            # İlk interface'i seç (config ile override README'de öngörülmüş; MVP ilk).
+            # İlk Wi-Fi interface'i seçilir.
             first = WLAN_INTERFACE_INFO.from_address(base)
             guid = GUID()
             ctypes.memmove(ctypes.byref(guid), ctypes.byref(first.InterfaceGuid),
@@ -279,7 +279,7 @@ class WlanApiScanner(Scanner):
             result.error = f"WlanScan hata kodu {ret}"
             return result
 
-        # scan_complete / scan_fail bekle (README §2.1 adım 4)
+        # scan_complete / scan_fail bekle
         completed = self._scan_event.wait(timeout=self.scan_timeout)
         if not completed:
             result.error = "scan timeout (scan_complete gelmedi)"
@@ -334,7 +334,7 @@ class WlanApiScanner(Scanner):
         return (
             "Konum izni gerekli (ERROR_ACCESS_DENIED). Windows 11'de "
             "Settings → Privacy & security → Location → Location services ve "
-            "'Let desktop apps access your location' açık olmalı (README §2.3)."
+            "'Let desktop apps access your location' açık olmalı."
         )
 
     def _raise_for_error(self, code: int, where: str) -> None:

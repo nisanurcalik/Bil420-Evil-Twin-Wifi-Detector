@@ -1,4 +1,4 @@
-"""Auth testleri: bcrypt, JWT, rate limit (README §5.1)."""
+"""Auth testleri: bcrypt, JWT, rate limit."""
 
 import base64
 import json

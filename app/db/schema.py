@@ -1,4 +1,4 @@
-"""SQLite şema tanımı ve init (README §4).
+"""SQLite şema tanımı ve init.
 
 Sade `sqlite3` kullanılır. `init_db()` tüm tabloları (yoksa) oluşturur.
 """
@@ -83,7 +83,7 @@ CREATE TABLE IF NOT EXISTS alerts (
     security_types      TEXT NOT NULL DEFAULT '[]'   -- JSON: alarmlı BSSID'nin görüldüğü türler
 );
 
--- Güvenilmeyen SSID'ler için şüphe uyarıları (README §3.4). Profil gerektirmez,
+-- Güvenilmeyen SSID'ler için şüphe uyarıları. Profil gerektirmez,
 -- tüm kullanıcılar görür. SSID başına tek kayıt (dedup).
 CREATE TABLE IF NOT EXISTS ssid_warnings (
     id              INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -96,7 +96,7 @@ CREATE TABLE IF NOT EXISTS ssid_warnings (
     status          TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','dismissed'))
 );
 
--- Survey oturumu (README §6). observations.survey_session = CAST(id AS TEXT).
+-- Survey oturumu. observations.survey_session = CAST(id AS TEXT).
 -- Aynı anda en fazla bir aktif (ended_at IS NULL) oturum olur: tek adaptör.
 CREATE TABLE IF NOT EXISTS survey_sessions (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -106,7 +106,7 @@ CREATE TABLE IF NOT EXISTS survey_sessions (
     ended_at    TEXT
 );
 
--- Evaluation denemeleri (README §7). Yalnızca scripts/run_trial.py yazar.
+-- Evaluation denemeleri. Yalnızca scripts/run_trial.py yazar.
 -- Bir deneme oturumu = start … end; arasında birden fazla attack_on/attack_off çifti.
 CREATE TABLE IF NOT EXISTS trial_events (
     id               INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -144,7 +144,7 @@ _MIGRATIONS = [
 
 
 def _migrate(conn: sqlite3.Connection) -> None:
-    # Faz 7: trial_events'in eski biçimi (hotspot_on/off, trial_id yok). Eski tabloya
+    # trial_events'in eski biçimi (hotspot_on/off, trial_id yok). Eski tabloya
     # hiç yazılmadı (API stub'ı 501 dönüyordu); boşsa silinip yenisi kurulur,
     # değilse kenara alınır.
     old = conn.execute(

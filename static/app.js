@@ -1,4 +1,4 @@
-// Dashboard mantığı. GÜVENLİK: SSID'ler saldırgan kontrollü veridir (README §5.3).
+// Dashboard mantığı. GÜVENLİK: SSID'ler saldırgan kontrollü veridir.
 // Her zaman textContent ile basılır; HTML string'i DOM'a asla yazılmaz.
 
 "use strict";
@@ -43,7 +43,7 @@ function clear(node) {
 }
 
 function displaySsid(ssid) {
-  // Gizli / boş SSID ve kontrol karakterleri güvenli gösterim (README §5.3).
+  // Gizli / boş SSID ve kontrol karakterleri güvenli gösterim.
   if (ssid === null || ssid === undefined || ssid === "") return "<hidden>";
   // Kontrol karakterlerini \xNN olarak göster (görünmez karakterle taklit zorlaşsın).
   return ssid.replace(/[\u0000-\u001f\u007f-\u009f]/g, (c) =>
@@ -257,7 +257,7 @@ const ACTION_DONE = {
 };
 
 // Tek sebebi bilinmeyen üretici olan alarm: güvenlik türü ve LAA uyumlu →
-// profil güven anında bu üreticiyi görmemiş olabilir (README §3.1).
+// profil güven anında bu üreticiyi görmemiş olabilir.
 function onlyUnknownOui(reasons) {
   return (reasons || []).length > 0 && reasons.every((r) => r.startsWith("unknown_oui"));
 }
@@ -338,7 +338,7 @@ async function refreshAlerts() {
   }
 }
 
-// ------------------------------------------------------------------ Şüpheli ağlar (README §3.4)
+// ------------------------------------------------------------------ Şüpheli ağlar
 
 async function dismissWarning(id) {
   try {
@@ -607,7 +607,7 @@ async function refreshNetworks() {
   }
 }
 
-// ------------------------------------------------------------------ Survey (README §6)
+// ------------------------------------------------------------------ Survey
 
 const PMF_LABEL = {
   required: "zorunlu (required)", capable: "destekli (capable)", none: "yok", unknown: "bilinmiyor",

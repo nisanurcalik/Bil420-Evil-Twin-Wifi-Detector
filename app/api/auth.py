@@ -1,4 +1,4 @@
-"""Auth endpoint'leri: register / login (README §5.1)."""
+"""Auth endpoint'leri: register / login."""
 
 from __future__ import annotations
 

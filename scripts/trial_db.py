@@ -1,4 +1,4 @@
-"""Evaluation denemelerinin veritabanı işlemleri (README §7). Ürünün dışında.
+"""Evaluation denemelerinin veritabanı işlemleri. Ürünün dışında.
 
 Bir deneme oturumu (`start` … `end`) bir senaryoyu ve o anki ayarları
 (`SCAN_INTERVAL_T`, `CONFIRM_N`) kaydeder. Saldırı senaryolarında oturum içinde

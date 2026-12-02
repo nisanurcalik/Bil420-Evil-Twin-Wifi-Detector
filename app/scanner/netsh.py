@@ -1,7 +1,7 @@
-"""netsh backend — `netsh wlan show networks mode=bssid` parser'ı (README §2.4).
+"""netsh backend — `netsh wlan show networks mode=bssid` parser'ı.
 
 Yalnızca debug ve test fixture üretmek için; cache sorunu nedeniyle latency
-ölçümünde kullanılmaz (README §2.4). Çıktı locale'e göre değişebildiğinden
+ölçümünde kullanılmaz. Çıktı locale'e göre değişebildiğinden
 parser hem İngilizce hem Türkçe etiketleri tanır; bulamadığı alanı atlar.
 """
 
@@ -24,7 +24,7 @@ _SIGNAL_LABELS = ("Signal", "Sinyal")
 _CHANNEL_LABELS = ("Channel", "Kanal")
 _BAND_LABELS = ("Band", "Bant")
 
-# netsh Authentication etiketi -> README §2.2 security_type sınıfı
+# netsh Authentication etiketi -> security_type sınıfı
 _AUTH_MAP = {
     "open": "OPEN",
     "açık": "OPEN",

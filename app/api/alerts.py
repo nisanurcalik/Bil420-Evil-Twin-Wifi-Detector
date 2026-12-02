@@ -1,4 +1,4 @@
-"""Alarm endpoint'leri: list / ack / false-positive / trust-bssid / trust-oui (README §3.2, §5.2)."""
+"""Alarm endpoint'leri: list / ack / false-positive / trust-bssid / trust-oui."""
 
 from __future__ import annotations
 
@@ -83,7 +83,7 @@ def trust_oui(
     conn: sqlite3.Connection = Depends(get_db),
     user: CurrentUser = Depends(get_current_user),
 ) -> dict:
-    """BSSID'nin üreticisini (OUI) profile ekler (README §3.1).
+    """BSSID'nin üreticisini (OUI) profile ekler.
 
     Profil "güven" anındaki tek taramadan çıkarıldığı için o an görünmeyen
     meşru bir üretici eksik kalabilir; sonra görülen gerçek AP `unknown_oui`

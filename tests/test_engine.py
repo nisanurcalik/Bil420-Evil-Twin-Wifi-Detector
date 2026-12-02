@@ -1,4 +1,4 @@
-"""Detection engine testleri (README §3, §7.2).
+"""Detection engine testleri.
 
 Eski adlar → yeni test kimlikleri: s1 → T1/T2 (güvenlik düşürme), s2 → aynı/güçlü
 seviyede şifreli klon, s3 → T4 (yanlış alarm), s4 → T5 (dedup). BSSID kopyalama

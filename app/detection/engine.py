@@ -1,4 +1,4 @@
-"""Detection engine — confirm-n, profil kuralları, severity, dedup (README §3).
+"""Detection engine — confirm-n, profil kuralları, severity, dedup.
 
 Her başarılı tarama `DetectionEngine.process` ile işlenir. Durum (pending,
 known, alerts, warnings) SQLite'ta tutulur; böylece API ile paylaşılır ve
@@ -14,7 +14,7 @@ Güvenilen (trusted) bir SSID için taramada görülen her BSSID:
   Uyumsuzluk art arda CONFIRM_N taramada görülünce alarm üretilir; yeni BSSID
   uyumluysa auto_learned olur. Taramada görülmeyen pending'ler sıfırlanır.
 
-Güvenilmeyen SSID'ler için profil gerektirmeyen şüphe kontrolü (README §3.4):
+Güvenilmeyen SSID'ler için profil gerektirmeyen şüphe kontrolü:
 aynı SSID'nin Open + şifreli ya da Enterprise + Enterprise-dışı yayınlanması,
 aynı BSSID'nin birden fazla kanalda görülmesi → `ssid_warnings`.
 """
@@ -197,7 +197,7 @@ class DetectionEngine:
 
     def _maybe_reopen(self, conn, row, profile, bssid: str, group: list, alert,
                       ts: str, out: EngineResult) -> None:
-        """Kapatılmış bir alarmı gerekiyorsa yeniden açar (README §3.2 dedup).
+        """Kapatılmış bir alarmı gerekiyorsa yeniden açar.
 
         Dedup aynı BSSID için ikinci alarm üretmez; ama kapatılmış alarm şu
         durumlarda yeniden açılır:

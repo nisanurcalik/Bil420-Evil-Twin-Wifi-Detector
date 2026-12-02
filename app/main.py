@@ -1,9 +1,9 @@
-"""FastAPI uygulaması — lifespan'da scanner background task'ı başlatır (README §1, §5).
+"""FastAPI uygulaması — lifespan'da scanner background task'ı başlatır.
 
 Tek process: uygulama açılırken SQLite şeması kurulur ve seçili backend ile
 periyodik tarama döngüsü bir asyncio task olarak çalışır (bloklayan tarama
 çağrıları `asyncio.to_thread` ile ayrı thread'de yapılır). Sunucu yalnızca
-localhost'a bind edilmelidir (README §10).
+localhost'a bind edilmelidir.
 """
 
 from __future__ import annotations
@@ -49,14 +49,14 @@ scanner_state: dict = {
 def _scan_once(scanner, engine: DetectionEngine, conn) -> tuple[int, ScanResult, EngineResult]:
     """Bloklayan kısım (thread'de): tarama + DB yazma + detection."""
     result = scanner.scan()
-    # Aktif survey oturumu varsa gözlemler onunla etiketlenir (README §6).
+    # Aktif survey oturumu varsa gözlemler onunla etiketlenir.
     scan_id = repository.insert_scan(conn, result, repository.active_survey_tag(conn))
     detection = engine.process(conn, result)
     return scan_id, result, detection
 
 
 async def _publish(scan_id: int, result: ScanResult, detection: EngineResult) -> None:
-    """Tarama sonucunu WebSocket istemcilerine iter (README §5.2)."""
+    """Tarama sonucunu WebSocket istemcilerine iter."""
     if result.error:
         await hub.broadcast({"type": "scanner_error", "error": result.error,
                              "at": result.completed_at.isoformat()})
@@ -145,7 +145,7 @@ async def lifespan(app: FastAPI):
 
 
 class SecurityHeadersMiddleware(BaseHTTPMiddleware):
-    """Sıkı CSP + temel güvenlik başlıkları (README §5.3)."""
+    """Sıkı CSP + temel güvenlik başlıkları."""
 
     async def dispatch(self, request, call_next):
         response = await call_next(request)
@@ -167,7 +167,7 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
 app = FastAPI(title="Evil Twin Detector", version=__version__, lifespan=lifespan)
 app.add_middleware(SecurityHeadersMiddleware)
 
-# Router'lar (README §5.2)
+# Router'lar
 app.include_router(auth.router)
 app.include_router(networks.router)
 app.include_router(trusted.router)
@@ -180,7 +180,7 @@ app.include_router(ws.router)
 
 @app.get("/api/health")
 def health() -> dict:
-    """Scanner durumu ve location permission hatasını raporlar (README §5.2).
+    """Scanner durumu ve location permission hatasını raporlar.
 
     Kimlik doğrulama gerektirmez (dashboard login öncesi de durum gösterir);
     tarama verisi içermez.

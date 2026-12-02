@@ -1,4 +1,4 @@
-"""Parola hash (bcrypt) ve JWT yardımcıları (README §5.1).
+"""Parola hash (bcrypt) ve JWT yardımcıları.
 
 - bcrypt cost >= 12
 - JWT: HS256, kısa ömürlü (exp/iat), alg sabit ('none' ve diğerleri reddedilir)

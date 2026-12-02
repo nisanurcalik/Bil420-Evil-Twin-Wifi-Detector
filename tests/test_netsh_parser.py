@@ -1,4 +1,4 @@
-"""netsh çıktı parser testleri (README §2.4)."""
+"""netsh çıktı parser testleri."""
 
 from app.scanner.netsh import parse_netsh_output, signal_percent_to_dbm
 

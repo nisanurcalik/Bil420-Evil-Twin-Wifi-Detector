@@ -1,4 +1,4 @@
-"""Trusted network profili ve BSSID/OUI/LAA yardımcıları (README §3.1).
+"""Trusted network profili ve BSSID/OUI/LAA yardımcıları.
 
 Profil, kullanıcı bir SSID'yi "trust" ettiği anda görünür BSSID'lerden çıkarılır:
 OUI kümesi, security type kümesi, sibling SSID'ler, LAA politikası ve band'ler.
@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 
-# README §3.2 severity seviyeleri (yüksekten düşüğe)
+# Severity seviyeleri (yüksekten düşüğe)
 SEVERITY_CRITICAL = "CRITICAL"
 SEVERITY_HIGH = "HIGH"
 SEVERITY_MEDIUM = "MEDIUM"
@@ -60,7 +60,7 @@ def is_laa(bssid: str) -> bool:
 
 
 def same_radio(a: str, b: str) -> bool:
-    """İki BSSID aynı fiziksel AP'den mi yayınlanıyor (README §3.1 sibling)?
+    """İki BSSID aynı fiziksel AP'den mi yayınlanıyor?
 
     Çoklu SSID yayınlayan AP'ler BSSID'yi son byte'ta (çoğunlukla son nibble'da)
     değiştirir; bazı üreticiler ek olarak ilk oktetin LAA bitini set eder.
@@ -74,7 +74,7 @@ def same_radio(a: str, b: str) -> bool:
 
 @dataclass(slots=True)
 class TrustedProfile:
-    """Bir SSID için güvenilir profil (README §3.1)."""
+    """Bir SSID için güvenilir profil."""
 
     ssid: str
     ouis: set[str] = field(default_factory=set)
@@ -92,7 +92,7 @@ class TrustedProfile:
 
 
 def build_profile(ssid: str, observations: Iterable) -> TrustedProfile:
-    """Görünür BSSID'lerden trusted profili çıkarır (README §3.1).
+    """Görünür BSSID'lerden trusted profili çıkarır.
 
     `observations`: BssObservation ya da aynı alanlara sahip (ssid, bssid,
     security_type, band) nesneler / dict benzeri satırlar. Tüm görünür ağlar
@@ -134,7 +134,7 @@ def _as_dict(o) -> dict:
 
 
 def check_new_bssid(profile: TrustedProfile, bssid: str, security_type: str) -> tuple[str | None, list[str]]:
-    """Yeni BSSID'yi profile göre değerlendirir (README §3.2 tablo).
+    """Yeni BSSID'yi profile göre değerlendirir.
 
     Döner: (severity | None, reasons). severity None → profil uyuyor (auto-learn).
     """
@@ -183,7 +183,7 @@ def duplicate_bssid_reason(channels: set) -> str | None:
 def check_known_bssid(
     profile: TrustedProfile, security_types: set[str], channels: set
 ) -> tuple[str | None, list[str]]:
-    """Bilinen (güvenilen) bir BSSID'yi denetler — BSSID kopyalama (README §3.3).
+    """Bilinen (güvenilen) bir BSSID'yi denetler — BSSID kopyalama.
 
     Saldırgan gerçek AP'nin BSSID'sini birebir kopyalayabilir; bu durumda OUI/LAA
     kontrolü işe yaramaz. Ele veren şey güvenlik türünün profilden sapmasıdır.
@@ -212,7 +212,7 @@ def check_known_bssid(
 
 def security_conflict_reason(security_types: set[str]) -> str | None:
     """Güvenilmeyen bir SSID'nin aynı anda kategorik olarak farklı güvenlikle
-    yayınlanması (README §3.4): Open + şifreli ya da Enterprise + Enterprise-dışı.
+    yayınlanması: Open + şifreli ya da Enterprise + Enterprise-dışı.
 
     WPA2-Personal + WPA3-Personal gibi meşru geçiş durumları uyarı üretmez.
     """
@@ -233,7 +233,7 @@ def security_conflict_reason(security_types: set[str]) -> str | None:
 
 
 def check_untrusted_ssid(bssids: dict[str, list]) -> tuple[list[str], dict[str, list[str]]]:
-    """Güvenilmeyen SSID için profil gerektirmeyen şüphe kontrolleri (README §3.4).
+    """Güvenilmeyen SSID için profil gerektirmeyen şüphe kontrolleri.
 
     `bssids`: BSSID → bu taramadaki gözlemler. Döner: (reasons, {security_type: [bssid]}).
     """
