@@ -79,8 +79,7 @@ def iter_information_elements(ie_bytes: bytes):
 def _parse_suite_list(data: bytes, offset: int, oui: bytes) -> tuple[list[int], int]:
     """offset'teki [count: 2B LE][suite: 4B]* listesini okur.
 
-    Yalnızca verilen `oui` ile eşleşen suite'lerin type byte'larını döndürür.
-    (count, yeni_offset) yerine (type_list, yeni_offset) verir.
+    Döner: (`oui` ile eşleşen suite'lerin type byte'ları, yeni offset).
     """
     if offset + 2 > len(data):
         return [], offset

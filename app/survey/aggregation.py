@@ -164,11 +164,6 @@ def summarize(
     return {"scan_count": scan_count(conn, session_ids, since_iso), **aggregate(rows)}
 
 
-def aggregate_session(conn: sqlite3.Connection, session: str) -> dict:
-    """Tek bir survey oturumunun özeti."""
-    return summarize(conn, [str(session)])
-
-
 # --------------------------------------------------------------------------- gizlilik
 
 

@@ -27,10 +27,8 @@ from dataclasses import dataclass, field
 from datetime import datetime
 
 from app.db import repository
-from app.detection.profile import (  # noqa: F401 — engine üzerinden de erişilsin
-    SEVERITY_CRITICAL,
+from app.detection.profile import (
     SEVERITY_HIGH,
-    SEVERITY_MEDIUM,
     check_known_bssid,
     check_new_bssid,
     check_untrusted_ssid,

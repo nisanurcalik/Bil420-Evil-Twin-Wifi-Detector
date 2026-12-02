@@ -1,7 +1,7 @@
-"""WebSocket event hub — scan_update / alert / scanner_error push'u.
+"""WebSocket event hub — scan_update / alert / warning / scanner_error push'u.
 
 Scanner döngüsü (aynı event loop'ta) `hub.broadcast` çağırır. Alarm event'leri
-yalnızca ilgili trusted ağın sahibine gider; scan event'leri herkese.
+yalnızca ilgili trusted ağın sahibine gider; diğer event'ler herkese.
 Süresi dolan token'lı bağlantılar bir sonraki gönderimde kapatılır.
 """
 

@@ -120,10 +120,6 @@ def recent_observations(conn: sqlite3.Connection, expire_sec: int) -> list[sqlit
     ).fetchall()
 
 
-def scan_count(conn: sqlite3.Connection) -> int:
-    return int(conn.execute("SELECT COUNT(*) AS c FROM scans").fetchone()["c"])
-
-
 def scan_stats(conn: sqlite3.Connection) -> dict:
     rows = conn.execute("SELECT requested_at, completed_at, error FROM scans").fetchall()
     durations = []
@@ -318,11 +314,6 @@ def add_trusted_oui(conn: sqlite3.Connection, trusted_id: int, oui: str) -> None
     )
 
 
-def profile_of(conn: sqlite3.Connection, row: sqlite3.Row) -> TrustedProfile:
-    bssids = {r["bssid"] for r in known_bssids(conn, row["id"])}
-    return _profile_from_row(row, bssids)
-
-
 def delete_trusted(conn: sqlite3.Connection, trusted_id: int) -> None:
     for table in ("known_bssids", "pending_bssids", "alerts"):
         conn.execute(f"DELETE FROM {table} WHERE trusted_network_id = ?", (trusted_id,))
@@ -405,9 +396,6 @@ def delete_pending(conn: sqlite3.Connection, trusted_id: int, bssid: str) -> Non
 
 
 # --------------------------------------------------------------------------- alerts
-
-ALERT_STATUSES = ("open", "acked", "false_positive")
-
 
 def latest_alerts_by_bssid(conn: sqlite3.Connection, trusted_id: int) -> dict[str, sqlite3.Row]:
     """Bu trusted ağ için alarm üretilmiş her BSSID'nin en son alarmı (dedup)."""
@@ -535,9 +523,6 @@ def set_alert_status(conn: sqlite3.Connection, alert_id: int, status: str) -> No
 
 
 # --------------------------------------------------------------------------- ssid warnings
-
-WARNING_STATUSES = ("open", "dismissed")
-
 
 def get_warning_by_ssid(conn: sqlite3.Connection, ssid: str) -> sqlite3.Row | None:
     return conn.execute("SELECT * FROM ssid_warnings WHERE ssid = ?", (ssid,)).fetchone()

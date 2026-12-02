@@ -28,11 +28,6 @@ class BssObservation:
     pmf: str | None = None     # "none" | "capable" | "required"
     is_laa: bool = False       # locally administered BSSID (2. bit)
 
-    @property
-    def oui(self) -> str:
-        """BSSID'nin ilk 3 byte'ı (üretici öneki)."""
-        return ":".join(self.bssid.split(":")[:3])
-
 
 @dataclass(slots=True)
 class ScanResult:
