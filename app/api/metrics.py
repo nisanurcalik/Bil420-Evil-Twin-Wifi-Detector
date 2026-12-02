@@ -1,7 +1,7 @@
-"""GET /api/metrics — scan sayısı, ort. scan süresi, alarm/saat (README §5.2, §7).
+"""GET /api/metrics — scan sayısı, ort. scan süresi, alarm/saat.
 
-Detection latency / detection rate gibi evaluation metrikleri Faz 7'de
-(`scripts/eval_report.py`) hesaplanır.
+Detection latency / detection rate gibi evaluation metrikleri ürünün
+dışında, `scripts/eval_report.py` ile hesaplanır.
 """
 
 from __future__ import annotations

@@ -1,1 +1,1 @@
-"""Security survey aggregation (README §6)."""
+"""Security survey aggregation."""

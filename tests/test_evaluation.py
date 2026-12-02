@@ -1,4 +1,4 @@
-"""Evaluation araçları testleri: scripts/trial_db.py, run_trial, eval_report (README §7)."""
+"""Evaluation araçları testleri: scripts/trial_db.py, run_trial, eval_report."""
 
 from __future__ import annotations
 

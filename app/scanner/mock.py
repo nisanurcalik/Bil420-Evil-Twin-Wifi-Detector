@@ -1,4 +1,4 @@
-"""Mock scanner — JSON fixture'dan tarama oynatır (README §2.4).
+"""Mock scanner — JSON fixture'dan tarama oynatır.
 
 Windows olmadan geliştirme, test ve dashboard çalışması için kullanılır.
 Fixture ya tek bir tarama (obj) ya da art arda oynatılacak tarama listesidir.

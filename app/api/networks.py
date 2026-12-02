@@ -1,4 +1,4 @@
-"""GET /api/networks — aktif ağlar, SSID'ye göre gruplu (README §3.3, §5.2, §5.3).
+"""GET /api/networks — aktif ağlar, SSID'ye göre gruplu.
 
 Son BSSID_EXPIRE saniyede görülen her BSSID'nin en güncel gözlemi döner.
 Kullanıcının trusted ağları için her BSSID'ye durum eklenir:

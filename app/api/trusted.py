@@ -1,4 +1,4 @@
-"""Trusted network yönetimi (README §3.1, §5.2)."""
+"""Trusted network yönetimi."""
 
 from __future__ import annotations
 
@@ -56,7 +56,7 @@ def add_trusted(
     conn: sqlite3.Connection = Depends(get_db),
     user: CurrentUser = Depends(get_current_user),
 ) -> dict:
-    """O an görünür BSSID'lerden profil çıkarıp SSID'yi güvenilir yapar (README §3.1).
+    """O an görünür BSSID'lerden profil çıkarıp SSID'yi güvenilir yapar.
 
     "O an" = hatasız son tarama. Son BSSID_EXPIRE penceresi kullanılmaz: birkaç
     dakika önce görülmüş bir sahte AP profile sızmasın.
@@ -93,7 +93,7 @@ def revoke_bssid(
     conn: sqlite3.Connection = Depends(get_db),
     user: CurrentUser = Depends(get_current_user),
 ) -> dict:
-    """Bilinen bir BSSID'nin güvenini geri alır (README §3.2 "kullanıcı geri alabilir").
+    """Bilinen bir BSSID'nin güvenini geri alır.
 
     BSSID listeden çıkarılır ve açık bir MEDIUM alarm kaydedilir; böylece bir
     sonraki taramada sessizce yeniden öğrenilmez (dedup) ve alarm panelinde görünür.

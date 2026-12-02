@@ -1,4 +1,4 @@
-"""Evaluation denemelerini işaretler (README §7.4). Doğrudan veritabanına yazar.
+"""Evaluation denemelerini işaretler. Doğrudan veritabanına yazar.
 
 Sunucu (`uvicorn app.main:app`) ayrı pencerede çalışırken kullanılır:
 
@@ -205,7 +205,7 @@ def cmd_status(conn, args) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    p = argparse.ArgumentParser(description="Evaluation deneme işaretleyici (README §7.4)")
+    p = argparse.ArgumentParser(description="Evaluation deneme işaretleyici")
     p.add_argument("--db", default=None, help="Veritabanı (varsayılan: DB_PATH / evil_twin.db)")
     sub = p.add_subparsers(dest="cmd", required=True)
 

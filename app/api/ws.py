@@ -1,4 +1,4 @@
-"""WebSocket /ws — scan_update, alert, scanner_error event'leri (README §5.1, §5.2).
+"""WebSocket /ws — scan_update, alert, scanner_error event'leri.
 
 Token, URL'de (query param) taşınmaz — erişim loglarına sızmasın diye ilk mesaj
 olarak gönderilir: `{"type": "auth", "token": "<jwt>"}`. AUTH_TIMEOUT içinde

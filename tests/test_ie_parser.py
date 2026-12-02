@@ -1,4 +1,4 @@
-"""RSN/WPA IE parser testleri (README §2.2).
+"""RSN/WPA IE parser testleri.
 
 RSN IE byte dizileri elle kurulur (IEEE 802.11 RSNE yapısı), böylece Windows
 olmadan güvenlik sınıflandırması doğrulanır.
@@ -54,7 +54,7 @@ def wpa_vendor_ie(*, pairwise: list[int], akm: list[int], group: int = 2) -> byt
     return bytes([221, len(body)]) + body
 
 
-# --- security type sınıflandırma (README §2.2) ---
+# --- security type sınıflandırma ---
 
 def test_open_no_rsn_no_privacy():
     info = parse_security(b"", privacy_bit=False)

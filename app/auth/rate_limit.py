@@ -1,4 +1,4 @@
-"""Login rate limiter (README §5.1).
+"""Login rate limiter.
 
 IP + username başına kayan pencere: `window_sec` içinde `max_attempts` başarısız
 deneme → sonraki istekler 429. Başarılı giriş sayacı temizler. Bellek içi

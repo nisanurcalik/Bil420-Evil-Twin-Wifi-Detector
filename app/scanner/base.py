@@ -1,4 +1,4 @@
-"""Scanner arayüzü ve ham gözlem veri modelleri (README §2, §4)."""
+"""Scanner arayüzü ve ham gözlem veri modelleri."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ def _now() -> datetime:
 class BssObservation:
     """Tek bir BSS (AP yayını) gözlemi — bir WLAN_BSS_ENTRY karşılığı.
 
-    Alanlar README §4 `observations` tablosuyla uyumludur.
+    Alanlar `observations` tablosuyla uyumludur.
     """
 
     ssid: str
@@ -23,7 +23,7 @@ class BssObservation:
     rssi: int                  # dBm (negatif)
     channel: int
     band: str                  # "2.4" | "5" | "6"
-    security_type: str         # README §2.2 sınıfları
+    security_type: str         # ie_parser sınıfları (OPEN, WPA2-Personal …)
     cipher: str | None = None  # CCMP / GCMP / TKIP
     pmf: str | None = None     # "none" | "capable" | "required"
     is_laa: bool = False       # locally administered BSSID (2. bit)
@@ -36,7 +36,7 @@ class BssObservation:
 
 @dataclass(slots=True)
 class ScanResult:
-    """Bir tarama turunun sonucu (README §2.1 adım 6)."""
+    """Bir tarama turunun sonucu."""
 
     backend: str
     requested_at: datetime = field(default_factory=_now)

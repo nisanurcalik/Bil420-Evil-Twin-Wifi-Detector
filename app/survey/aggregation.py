@@ -1,4 +1,4 @@
-"""Survey aggregation (README §6).
+"""Survey aggregation.
 
 Yalnızca pasif gözlem verisi (observations) kullanılır. Her BSSID bir kez sayılır
 (en güncel gözlemi esas alınır); SSID bazında sayımda büyük kurumsal ağlar tek
@@ -19,7 +19,7 @@ from collections.abc import Iterable, Sequence
 
 from app.detection.profile import security_rank
 
-# Grafiklerde sabit sıra (README §6). Listede olmayan tipler sona eklenir.
+# Grafiklerde sabit sıra. Listede olmayan tipler sona eklenir.
 SECURITY_ORDER = [
     "OPEN",
     "OWE",
@@ -34,7 +34,7 @@ SECURITY_ORDER = [
 BAND_ORDER = ["2.4", "5", "6"]
 PMF_ORDER = ["required", "capable", "none"]
 
-# Telefon / kişisel hotspot SSID kalıpları (anonimleştirme için, README §6).
+# Telefon / kişisel hotspot SSID kalıpları (anonimleştirme için).
 _HOTSPOT_RE = re.compile(
     r"iphone|ipad|android|galaxy|redmi|xiaomi|poco|huawei|honor|oppo|vivo|realme|"
     r"oneplus|pixel|nokia|moto|tecno|infinix|hotspot|['’]s\b",
@@ -129,7 +129,7 @@ def ssid_security(rows: Iterable[dict]) -> dict[str, str]:
 
 
 def aggregate(rows: list[dict]) -> dict:
-    """BSSID satırlarından survey özetini hesaplar (README §6 çıktıları)."""
+    """BSSID satırlarından survey özetini hesaplar."""
     total = len(rows)
     sec_bssid = Counter(r["security_type"] or "UNKNOWN" for r in rows)
     by_ssid = ssid_security(rows)
@@ -204,7 +204,7 @@ def anonymize_ssids(rows: list[dict]) -> dict[str, str]:
 def _csv_safe(value) -> str:
     """CSV/formula injection'a karşı: =,+,-,@ ile başlayan hücreler ' ile başlar.
 
-    SSID saldırgan kontrollü veridir (README §5.3); Excel'de formül olarak çalışmasın.
+    SSID saldırgan kontrollü veridir; Excel'de formül olarak çalışmasın.
     """
     s = "" if value is None else str(value)
     if s and s[0] in "=+-@\t\r":

@@ -1,4 +1,4 @@
-"""Dashboard XSS / CSP testleri (README §5.3).
+"""Dashboard XSS / CSP testleri.
 
 SSID'ler saldırgan kontrollüdür: dashboard JS'i HTML string'ini DOM'a yazan
 hiçbir API kullanmamalı, inline script/handler olmamalı.

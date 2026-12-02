@@ -1,4 +1,4 @@
-"""Auth: bcrypt parola, JWT, rate limiting (README §5.1).
+"""Auth: bcrypt parola, JWT, rate limiting.
 
 `get_current_user` korumalı tüm REST endpoint'lerinin kullandığı dependency'dir
 (`Authorization: Bearer <jwt>`).

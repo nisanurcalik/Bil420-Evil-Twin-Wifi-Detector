@@ -1,7 +1,7 @@
-"""802.11 Information Element parser — RSN/WPA → security type (README §2.2).
+"""802.11 Information Element parser — RSN/WPA → security type.
 
 WlanGetNetworkBssList'ten gelen ham IE byte dizisinden:
-  - RSN IE (ID 48) → AKM suite'leri → security_type (README §2.2 tablosu)
+  - RSN IE (ID 48) → AKM suite'leri → security_type
   - pairwise cipher (CCMP / GCMP / TKIP)
   - RSN Capabilities'ten MFP/PMF capable/required bitleri
 çıkarılır. WPA (legacy) için vendor IE (ID 221, OUI 00:50:F2) de tanınır.
@@ -165,7 +165,7 @@ def _pmf_label(mfpr: bool, mfpc: bool) -> str:
 
 
 def _classify_rsn(rsn: _RsnData) -> str:
-    """AKM/MFP bilgisinden security_type'ı belirler (README §2.2)."""
+    """AKM/MFP bilgisinden security_type'ı belirler."""
     akms = rsn.akms
     has_sae = bool(akms & {8, 9, 24})        # SAE (WPA3-Personal)
     has_psk = bool(akms & {2, 6})            # PSK (WPA2-Personal)
@@ -189,7 +189,7 @@ def _classify_rsn(rsn: _RsnData) -> str:
 
 
 def parse_security(ie_bytes: bytes, privacy_bit: bool) -> SecurityInfo:
-    """IE byte dizisini güvenlik sınıfına çevirir (README §2.2 tablosu).
+    """IE byte dizisini güvenlik sınıfına çevirir.
 
     privacy_bit: Capability Information'daki Privacy biti (RSN yoksa WEP/OPEN ayrımı).
     """

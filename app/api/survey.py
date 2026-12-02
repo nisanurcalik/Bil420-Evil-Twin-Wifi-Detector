@@ -1,4 +1,4 @@
-"""Security survey endpoint'leri (README §6).
+"""Security survey endpoint'leri.
 
 Oturum akışı: kullanıcı bir konum adıyla oturum başlatır → scanner döngüsü
 o sürede gelen gözlemleri oturum etiketiyle kaydeder → oturum bitirilir.
@@ -55,7 +55,7 @@ def survey(
     conn: sqlite3.Connection = Depends(get_db),
     user: CurrentUser = Depends(get_current_user),
 ):
-    """Security type dağılımı (README §6).
+    """Security type dağılımı.
 
     - `all`: kullanıcının tüm oturumları birlikte
     - `live`: son BSSID_EXPIRE penceresindeki taramalar (oturumdan bağımsız, anlık)

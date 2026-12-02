@@ -1,4 +1,4 @@
-"""REST + WebSocket router'ları (README §5.2). Faz 1'de yalnızca networks çalışır.
+"""REST + WebSocket router'ları.
 
 `get_db` tüm router'ların kullandığı ortak bağlantı dependency'sidir.
 """

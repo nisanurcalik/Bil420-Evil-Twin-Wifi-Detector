@@ -1,4 +1,4 @@
-"""Survey modülü testleri (README §6): aggregation, gizlilik, oturum akışı, API."""
+"""Survey modülü testleri: aggregation, gizlilik, oturum akışı, API."""
 
 from __future__ import annotations
 

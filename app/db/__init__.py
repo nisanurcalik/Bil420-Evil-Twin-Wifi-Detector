@@ -1,4 +1,4 @@
-"""SQLite şeması ve repository fonksiyonları (README §4)."""
+"""SQLite şeması ve repository fonksiyonları."""
 
 from app.db.schema import get_connection, init_db
 
