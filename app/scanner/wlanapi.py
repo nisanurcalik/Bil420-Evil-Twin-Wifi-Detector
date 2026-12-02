@@ -4,7 +4,7 @@ Akış: WlanOpenHandle → WlanEnumInterfaces → WlanRegisterNotification (ACM)
 WlanScan → scan_complete/scan_fail bekle (timeout) → WlanGetNetworkBssList →
 her WLAN_BSS_ENTRY'den BssObservation üret. IE blob'u `ie_parser`'a verilir.
 
-Location permission (§2.3): Windows 11'de konum izni kapalıyken WinAPI
+Location permission: Windows 11'de konum izni kapalıyken WinAPI
 ERROR_ACCESS_DENIED (5) döner; bu durum `LocationPermissionError` ile
 yakalanıp scanner tarafından açık bir hata olarak raporlanır (boş liste değil).
 """
@@ -208,7 +208,7 @@ def _ie_bytes(entry_addr: int, entry: WLAN_BSS_ENTRY) -> bytes:
 class WlanApiScanner(Scanner):
     name = "wlanapi"
 
-    def __init__(self, scan_timeout: int = 5, interface_guid: str | None = None) -> None:
+    def __init__(self, scan_timeout: int = 5) -> None:
         if _wlanapi is None:
             raise RuntimeError("wlanapi backend yalnızca Windows'ta çalışır")
         self.scan_timeout = scan_timeout
@@ -225,7 +225,7 @@ class WlanApiScanner(Scanner):
         )
         self._raise_for_error(ret, "WlanOpenHandle")
 
-        self._guid = self._select_interface(interface_guid)
+        self._guid = self._select_interface()
 
         # ACM notification'larına bir kere abone ol
         self._callback = WLAN_NOTIFICATION_CALLBACK(self._on_notification)
@@ -247,7 +247,7 @@ class WlanApiScanner(Scanner):
             self._scan_failed = True
             self._scan_event.set()
 
-    def _select_interface(self, interface_guid: str | None) -> GUID:
+    def _select_interface(self) -> GUID:
         ptr = POINTER(WLAN_INTERFACE_INFO_LIST)()
         ret = self._dll.WlanEnumInterfaces(self._handle, None, ctypes.byref(ptr))
         self._raise_for_error(ret, "WlanEnumInterfaces")

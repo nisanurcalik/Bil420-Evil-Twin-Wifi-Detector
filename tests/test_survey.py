@@ -61,7 +61,7 @@ def counts(items):
 def test_aggregate_counts_bssid_and_ssid_separately(conn):
     scan(conn, CAMPUS, "1")
     scan(conn, CAMPUS, "1")  # tekrar görülmeler iki kez sayılmaz
-    s = aggregation.aggregate_session(conn, "1")
+    s = aggregation.summarize(conn, ["1"])
     assert s["scan_count"] == 2
     assert s["unique_bssids"] == 6
     assert s["unique_ssids"] == 3          # gizli SSID SSID sayımına girmez

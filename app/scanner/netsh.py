@@ -1,6 +1,6 @@
 """netsh backend — `netsh wlan show networks mode=bssid` parser'ı.
 
-Yalnızca debug ve test fixture üretmek için; cache sorunu nedeniyle latency
+Yalnızca hata ayıklama için; cache sorunu nedeniyle latency
 ölçümünde kullanılmaz. Çıktı locale'e göre değişebildiğinden
 parser hem İngilizce hem Türkçe etiketleri tanır; bulamadığı alanı atlar.
 """

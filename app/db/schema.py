@@ -144,9 +144,8 @@ _MIGRATIONS = [
 
 
 def _migrate(conn: sqlite3.Connection) -> None:
-    # trial_events'in eski biçimi (hotspot_on/off, trial_id yok). Eski tabloya
-    # hiç yazılmadı (API stub'ı 501 dönüyordu); boşsa silinip yenisi kurulur,
-    # değilse kenara alınır.
+    # trial_events'in eski biçimi (hotspot_on/off, trial_id yok): boşsa silinip
+    # yenisi kurulur, değilse trial_events_legacy adıyla kenara alınır.
     old = conn.execute(
         "SELECT sql FROM sqlite_master WHERE type='table' AND name='trial_events'"
     ).fetchone()
