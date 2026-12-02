@@ -178,7 +178,7 @@ runtime_config(key, value, updated_at)                         -- çalışan sun
 - `POST /api/auth/register`, `POST /api/auth/login`
 - Şifre: **bcrypt** (cost ≥ 12); minimum uzunluk kontrolü
 - Login **rate limit**: IP + username başına örn. 5 deneme / 5 dk → `429`
-- **JWT**: kısa süreli (örn. 30 dk), `HS256`, secret env'den (`JWT_SECRET`), `exp`/`iat` doğrulanır; `alg` sabitlenir (`none` kabul edilmez)
+- **JWT**: kısa süreli (örn. 60 dk), `HS256`, secret env'den (`JWT_SECRET`), `exp`/`iat` doğrulanır; `alg` sabitlenir (`none` kabul edilmez)
 - WebSocket bağlantısında token doğrulanır: ilk mesaj `{"type":"auth","token":"<jwt>"}` (query param kullanılmaz — erişim loglarına sızmasın); 5 sn içinde gelmezse `1008` ile kapatılır
 
 ### 5.2 REST endpoint'leri

@@ -51,7 +51,7 @@ def _check_alg(alg: str) -> None:
         raise ValueError(f"Yalnızca {ALLOWED_ALG} desteklenir (verilen: {alg!r})")
 
 
-def create_token(username: str, secret: str, alg: str = ALLOWED_ALG, ttl_min: int = 30,
+def create_token(username: str, secret: str, alg: str = ALLOWED_ALG, ttl_min: int = 60,
                  user_id: int | None = None) -> str:
     """exp/iat'li JWT üretir."""
     _check_alg(alg)

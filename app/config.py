@@ -28,7 +28,7 @@ class Settings(BaseSettings):
     # Auth — README §5.1
     jwt_secret: str = "change-me-in-production"
     jwt_alg: str = "HS256"
-    jwt_ttl_min: int = 30
+    jwt_ttl_min: int = 60
     allow_registration: bool = True
 
     # Ham gözlem retention (survey session'ı olmayanlar) — README §4
